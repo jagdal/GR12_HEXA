@@ -1,11 +1,11 @@
 // Recommandation de fragrances Givaudan (ADR 0007), portage en TypeScript du
 // modèle de l'équipe Data (ai/reco/) :
-//   1. lecture de la description : LLM (RECO_MODEL), secours par mots-clés ;
+//   1. lecture de la description : LLM (AI_MODEL, ADR 0008), secours par mots-clés ;
 //   2. distance euclidienne pondérée entre ces 5 notes et chaque formule ou
 //      ingrédient, avec les poids appris (table reco_modele).
 // Le LLM ne choisit jamais la fragrance : il ne fait que noter la demande.
 import { complete, type ChatMessage } from './ai.js';
-import { RECO_MODEL } from './config.js';
+import { AI_MODEL } from './config.js';
 import { db } from './db.js';
 import { HttpError } from './http.js';
 
@@ -201,7 +201,7 @@ export function valider(brut: string): Scores {
 const cache = new Map<string, Scores>();
 
 async function lireLlm(texte: string, variante: string): Promise<Scores> {
-  const cle = `${RECO_MODEL}|${variante}|${texte}`;
+  const cle = `${AI_MODEL}|${variante}|${texte}`;
   const connu = cache.get(cle);
   if (connu) return connu;
   const messages: ChatMessage[] = [{ role: 'system', content: CONSIGNE }];
@@ -218,7 +218,6 @@ async function lireLlm(texte: string, variante: string): Promise<Scores> {
       const scores = valider(
         await complete(messages, {
           json: true,
-          model: RECO_MODEL,
           timeoutMs: 60_000,
         }),
       );

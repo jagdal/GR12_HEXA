@@ -17,7 +17,7 @@ Installez les outils suivants :
 - **Git**
 - **Docker Desktop** sur Windows/macOS, ou **Docker Engine et Docker Compose
   v2** sur Linux
-- **Ollama** (le modèle `llama3.2:1b` se télécharge à l'étape 3)
+- **Ollama** (le modèle `qwen2.5:3b` se télécharge à l'étape 3)
 - **Visual Studio Code**
 - L'extension VS Code **Dev Containers**
 
@@ -89,7 +89,7 @@ Dans un terminal sur la machine hôte (pas dans le conteneur), téléchargez le
 modèle (sans ouvrir de session de chat) :
 
 ```sh
-ollama pull llama3.2:1b
+ollama pull qwen2.5:3b
 ```
 
 Vérifiez ensuite que le service Ollama répond (sur macOS et Windows,
@@ -128,7 +128,7 @@ cp api/.env.example api/.env
 ```
 
 La configuration utilise `http://host.docker.internal:11434/v1` et le modèle
-`llama3.2:1b`; aucune clé API n'est nécessaire. `api/.env` est ignoré par Git.
+`qwen2.5:3b`; aucune clé API n'est nécessaire. `api/.env` est ignoré par Git.
 
 ### Lancer l'application
 
@@ -180,7 +180,7 @@ docker compose exec -u node -w /workspace dev sh -c 'test -f api/.env || cp api/
 ```
 
 Ollama doit être installé et lancé sur la machine hôte, avec le modèle
-`llama3.2:1b` téléchargé (`ollama pull llama3.2:1b`).
+`qwen2.5:3b` téléchargé (`ollama pull qwen2.5:3b`).
 Le répertoire du projet est partagé avec le conteneur, donc `api/.env` est
 visible des deux côtés.
 
@@ -432,9 +432,10 @@ dans [docs/adr/](docs/adr/) :
 - [0005 : périmètre exclu](docs/adr/0005-perimetre-exclu.md)
 - [0006 : dev container avec Docker Compose](docs/adr/0006-environnement-dev-container.md)
 - [0007 : recommandation Givaudan dans l'API](docs/adr/0007-recommandation-givaudan.md) (proposée)
+- [0008 : un seul modèle de langage, qwen2.5:3b](docs/adr/0008-modele-unique.md) (proposée)
 
 En résumé : Node.js 24 et TypeScript pour l'API et le front, Express, Vite,
-PostgreSQL 17 via Compose, et Ollama (`llama3.2:1b`) en local, sans frais d'API.
+PostgreSQL 17 via Compose, et Ollama (`qwen2.5:3b`) en local, sans frais d'API.
 Sont exclus : authentification, limitation de débit, RAG, déploiement de
 production et tests fonctionnels automatisés.
 
