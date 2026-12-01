@@ -1,0 +1,31 @@
+id;selection_affichee;message;intention_attendue
+1;non;Bonsoir !;autre
+2;non;Salut, ça va ?;autre
+3;non;test;autre
+4;non;Quelle est la météo demain ?;autre
+5;non;Je gère une crêperie et je voudrais une odeur de caramel.;demande
+6;non;Mon salon de coiffure a besoin d'une odeur fraîche et propre.;demande
+7;non;Pour mon magasin de vêtements, quelque chose de léger et floral;demande
+8;non;Quelle odeur me conseillez-vous pour un hôtel ?;demande
+9;non;Qu'est-ce qu'une note musquée ?;question
+10;non;Comment fonctionne un parfum d'ambiance ?;question
+11;non;J'ouvre une épicerie bio, je veux une odeur verte et naturelle.;demande
+12;non;Une odeur boisée et chaude pour mon bar à vin;demande
+13;oui;plus frais;ajustement
+14;oui;moins fort s'il vous plaît;ajustement
+15;oui;Je voudrais un peu plus de fleurs;ajustement
+16;oui;Ajoutez une touche de vanille;ajustement
+17;oui;C'est trop sucré, quelque chose de plus léger;ajustement
+18;oui;Laquelle sent le plus le bois ?;question
+19;oui;Quels ingrédients contient la première ?;question
+20;oui;Combien coûte l'ingrédient le plus cher ?;question
+21;oui;Pourquoi pas la troisième ?;question
+22;oui;C'est quoi la différence entre les deux premières ?;question
+23;oui;Quel est le prix Givaudan ?;question
+24;oui;Merci, c'est parfait;autre
+25;oui;ok;autre
+26;oui;Au revoir;autre
+27;oui;Finalement c'est pour une salle de sport, une odeur énergisante;demande
+28;oui;Et pour une pharmacie, que proposez-vous ?;demande
+29;oui;Je préfère quelque chose de plus intense;ajustement
+30;oui;La deuxième formule est-elle plus florale que la première ?;question
