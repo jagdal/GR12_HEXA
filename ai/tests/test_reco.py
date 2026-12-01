@@ -125,3 +125,13 @@ def test_api_curseurs(monkeypatch):
     assert r.status_code == 200
     assert r.json()["formules"][0]["nom"].startswith("Key Lime")
     assert client.post("/recommander/curseurs", json={"chaleur": 11}, headers=entete).status_code == 422
+
+
+def test_answer_sans_ollama_renvoie_502(monkeypatch):
+    monkeypatch.setenv("API_KEY", "cle-de-test")
+    from fastapi.testclient import TestClient
+    import main
+
+    monkeypatch.setattr(main, "OLLAMA_URL", "http://127.0.0.1:1")  # aucun serveur ici
+    r = TestClient(main.app).post("/answer", json={"question": "test"}, headers={"X-API-Key": "cle-de-test"})
+    assert r.status_code == 502

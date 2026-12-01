@@ -36,20 +36,24 @@ class Answer(BaseModel):
     model: str
 
 
-@app.post("/answer")
+@app.post("/answer", responses={502: {"description": "Ollama injoignable ou modèle absent."}})
 def answer(body: Question, x_api_key: Annotated[str, Header()] = "") -> Answer:
     """Répond à une question. Exige l'en-tête X-API-Key."""
     if x_api_key != API_KEY:
         raise HTTPException(status_code=401, detail="Clé d'API invalide")
     # Le travail de l'équipe Data/IA : prompt, RAG, modèle affiné… Ici, Ollama en local.
-    response = httpx.post(
-        f"{OLLAMA_URL}/api/chat",
-        json={
-            "model": MODEL,
-            "messages": [{"role": "user", "content": body.question}],
-            "stream": False,
-        },
-        timeout=60,
-    )
-    response.raise_for_status()
+    try:
+        response = httpx.post(
+            f"{OLLAMA_URL}/api/chat",
+            json={
+                "model": MODEL,
+                "messages": [{"role": "user", "content": body.question}],
+                "stream": False,
+            },
+            timeout=60,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        # Erreur claire plutôt qu'une erreur 500 quand Ollama est arrêté
+        raise HTTPException(status_code=502, detail=f"Ollama injoignable : {exc}") from exc
     return Answer(answer=response.json()["message"]["content"], model=MODEL)
