@@ -9,6 +9,18 @@ http://localhost:8000/docs. Toutes les routes exigent l'en-tête `X-API-Key`.
 | `POST /recommander`          | Description libre d'une boutique → 3 formules Givaudan + ingrédients |
 | `POST /recommander/curseurs` | 5 curseurs (0 à 10) → même résultat, sans LLM, instantané            |
 
+## Prérequis
+
+| Outil                 | Version                    | Pourquoi                                                                                  |
+| --------------------- | -------------------------- | ----------------------------------------------------------------------------------------- |
+| Python                | 3.12 (minimum 3.11)        | Langage du service ; pandas 3 exige 3.11 ou plus (`.python-version`)                      |
+| Dépendances Python    | `requirements.txt`, figées | Mêmes versions pour toute l'équipe ; installation vérifiée dans un venv vide              |
+| Ollama + `qwen2.5:3b` | modèle d'environ 2 Go      | Exécute le modèle de langage en local ; inutile pour les tests et `/recommander/curseurs` |
+| Git                   | toute version récente      | Récupérer le dépôt                                                                        |
+
+Secrets et réglages : `.env.example` les documente, sans valeur réelle. Seule
+`API_KEY` est un secret ; elle se partage hors de Git.
+
 ## Démarrer
 
 ```sh

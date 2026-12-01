@@ -1,7 +1,16 @@
-fastapi[standard]==0.162.0
-httpx==0.28.1
+# Service IA de l'équipe Data (ai/)
+# Python 3.12 (testé avec 3.12.10 ; minimum 3.11, exigé par pandas 3)
+# Installation : python -m pip install -r requirements.txt
+
+# API web : routes /answer, /recommander, /recommander/curseurs
+fastapi[standard]==0.162.0   # framework de l'API et Swagger ; [standard] installe uvicorn
+uvicorn==0.54.0              # serveur qui lance l'API (uvicorn main:app)
+pydantic==2.14.3             # validation des requêtes et des réponses
+httpx==0.28.1                # appels à Ollama, et client des tests de l'API
+
 # Modèle de recommandation (reco/)
-pandas==3.1.1
-numpy==2.5.4
+pandas==3.1.1                # lecture et nettoyage des CSV, profils des formules
+numpy==2.5.4                 # calcul des distances pondérées
+
 # Tests : python -m pytest tests -q
 pytest==9.2.0
