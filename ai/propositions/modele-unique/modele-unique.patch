@@ -1,0 +1,2589 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 93e94cc..c059718 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,6 +1,6 @@
+ # AGENTS.md
+ 
+-Application de démonstration : front web (Vite), API Node.js (Express), base PostgreSQL 17 et modèle de langage local via Ollama (`llama3.2:1b`). Le guide d'installation complet est dans [README.md](README.md).
++Application de démonstration : front web (Vite), API Node.js (Express), base PostgreSQL 17 et un seul modèle de langage local via Ollama (`qwen2.5:3b`, ADR 0009). Le guide d'installation complet est dans [README.md](README.md).
+ 
+ ## Décisions déjà prises (ADR)
+ 
+@@ -11,6 +11,7 @@ Les décisions d'architecture sont dans `docs/adr/`. Les citer (par numéro) qua
+ - [ADR 0003](docs/adr/0003-stack-applicative.md) : Node.js 24, TypeScript, Express (API) et Vite (front). ESLint, Prettier et la CI garantissent un style commun.
+ - [ADR 0004](docs/adr/0004-budget-et-perimetre.md) : budget à zéro, aucun service payant ni envoi de données à un tiers. Hors périmètre : authentification, limitation de débit, RAG, déploiement de production, tests fonctionnels automatisés, service Python `ai/` dans l'application principale.
+ - [ADR 0007](docs/adr/0007-recommandation-givaudan.md) (proposée) : recommandation Givaudan portée en TypeScript dans l'API (`api/src/reco.ts`), données exportées de `ai/` vers `db/init/005-006` par `python -m reco.exporter_sql`.
++- [ADR 0009](docs/adr/0009-modele-unique.md) (proposée) : un seul modèle de langage (`AI_MODEL`, `qwen2.5:3b`) qui comprend, lit et répond (`api/src/assistant.ts`, routes `/api/assistant`) ; le calcul choisit les formules. Remplace `llama3.2:1b` des ADR 0002 et 0004 et `RECO_MODEL` de l'ADR 0007.
+ 
+ ## Structure
+ 
+diff --git a/README.md b/README.md
+index d42b968..edc6ba6 100644
+--- a/README.md
++++ b/README.md
+@@ -17,7 +17,7 @@ Installez les outils suivants :
+ - **Git**
+ - **Docker Desktop** sur Windows/macOS, ou **Docker Engine et Docker Compose
+   v2** sur Linux
+-- **Ollama** (le modèle `llama3.2:1b` se télécharge à l'étape 3)
++- **Ollama** (le modèle `qwen2.5:3b`, environ 2 Go, se télécharge à l'étape 3)
+ - **Visual Studio Code**
+ - L'extension VS Code **Dev Containers**
+ 
+@@ -89,7 +89,7 @@ Dans un terminal sur la machine hôte (pas dans le conteneur), téléchargez le
+ modèle (sans ouvrir de session de chat) :
+ 
+ ```sh
+-ollama pull llama3.2:1b
++ollama pull qwen2.5:3b
+ ```
+ 
+ Vérifiez ensuite que le service Ollama répond (sur macOS et Windows,
+@@ -128,7 +128,10 @@ cp api/.env.example api/.env
+ ```
+ 
+ La configuration utilise `http://host.docker.internal:11434/v1` et le modèle
+-`llama3.2:1b`; aucune clé API n'est nécessaire. `api/.env` est ignoré par Git.
++`qwen2.5:3b`, le seul modèle de l'application (ADR 0009); aucune clé API n'est
++nécessaire. `api/.env` est ignoré par Git. Si votre `api/.env` date d'avant ce
++changement, remplacez `AI_MODEL=llama3.2:1b` par `AI_MODEL=qwen2.5:3b` et
++supprimez la ligne `RECO_MODEL`.
+ 
+ ### Lancer l'application
+ 
+@@ -180,7 +183,7 @@ docker compose exec -u node -w /workspace dev sh -c 'test -f api/.env || cp api/
+ ```
+ 
+ Ollama doit être installé et lancé sur la machine hôte, avec le modèle
+-`llama3.2:1b` téléchargé (`ollama pull llama3.2:1b`).
++`qwen2.5:3b` téléchargé (`ollama pull qwen2.5:3b`).
+ Le répertoire du projet est partagé avec le conteneur, donc `api/.env` est
+ visible des deux côtés.
+ 
+@@ -291,19 +294,45 @@ curl -s http://localhost:3000/api/orders \
+ 
+ Résultat attendu : la commande fictive `2026-0412`, créée au premier appel.
+ 
+-### Tester le chatbot du prototype
++### Tester l'assistant
++
++Un seul modèle (`AI_MODEL`) comprend le message, lit la demande en 5 notes et
++rédige la réponse ; le calcul choisit les formules (ADR 0007 et 0009). L'échange
++se fait en deux temps, pour que les formules s'affichent sans attendre le texte :
++
++```sh
++curl -s -X POST http://localhost:3000/api/assistant \
++  -H 'Content-Type: application/json' \
++  -d '{"message":"Je tiens un spa et je veux une ambiance calme et douce"}'
++```
++
++Résultat attendu : `"intention":"demande"`, la demande et la `recommandation`
++(3 formules, 5 ingrédients). Puis la réponse rédigée, à partir des notes
++renvoyées dans `recommandation.scores_utilises` :
+ 
+ ```sh
+-curl -s -X POST http://localhost:3000/api/chat \
++curl -s -X POST http://localhost:3000/api/assistant/reponse \
+   -H 'Content-Type: application/json' \
+-  -d '{"message":"Je tiens un spa et je veux une ambiance calme et douce","hint":{"type":"spa","ambiance":["apaisant","doux"]}}'
++  -d '{"message":"Je tiens un spa et je veux une ambiance calme et douce","intention":"demande","scores":{"chaleur":2,"fraicheur":7,"floral":4,"boise":1,"intensite":2}}'
+ ```
+ 
+-Résultat attendu : un JSON `{"reply":"…","type":"spa"}`, en 2 à 10 secondes
+-selon la machine (le premier appel charge le modèle). `hint` est facultatif : le
+-front y envoie ce que son analyse par mots-clés a déjà repéré. L'appel utilise
+-le même Ollama que `/api/questions`. S'il est éteint, l'API répond `502` et le
+-front continue avec l'analyse par mots-clés seule.
++Résultat attendu : `{"reponse":"…","methode":"modèle"}`, en quelques secondes
++(environ 3 s mesurées une fois le modèle chargé ; le premier appel le charge et
++prend plus longtemps). Pour un ajustement
++(« plus boisé ») ou une question (« quel ingrédient est le moins cher ? ») sur
++la sélection affichée, le front renvoie aussi `demande` et `scores`. Si Ollama
++est éteint ou si la réponse du modèle est écartée par le garde-fou (chiffre ou
++formule absents de la sélection, tutoiement), l'API répond quand même : règles
++et mots-clés pour comprendre et lire, réponse écrite par le code
++(`"methode":"secours"`).
++
++Pour mesurer l'assistant avec le vrai modèle (Ollama et la base démarrés),
++résultats dans `ai/reports/evaluation_assistant.md` :
++
++```sh
++npm run evaluer -w api                 # tout, environ 5 minutes
++npm run evaluer -w api -- comprehension # ou : lecture, reponses
++```
+ 
+ ## 6. Contrôles de qualité et build
+ 
+@@ -434,7 +463,8 @@ dans [docs/adr/](docs/adr/) :
+ - [0007 : recommandation Givaudan dans l'API](docs/adr/0007-recommandation-givaudan.md) (proposée)
+ 
+ En résumé : Node.js 24 et TypeScript pour l'API et le front, Express, Vite,
+-PostgreSQL 17 via Compose, et Ollama (`llama3.2:1b`) en local, sans frais d'API.
++PostgreSQL 17 via Compose, et un seul modèle de langage, Ollama (`qwen2.5:3b`),
++en local, sans frais d'API.
+ Sont exclus : authentification, limitation de débit, RAG, déploiement de
+ production et tests fonctionnels automatisés.
+ 
+diff --git a/api/.env.example b/api/.env.example
+index 5883c2c..6c016ca 100644
+--- a/api/.env.example
++++ b/api/.env.example
+@@ -1,11 +1,10 @@
+ # Copié en api/.env à la création du conteneur. Le .env n'est jamais commité.
+ DATABASE_URL=postgres://app:app@db:5432/app
+ 
+-# Ollama installé sur la machine hôte (API compatible OpenAI)
++# Ollama installé sur la machine hôte (API compatible OpenAI).
++# Un seul modèle pour toute l'application (ADR 0009) : il comprend les messages,
++# lit les demandes et rédige les réponses. qwen2.5:3b, choisi par le benchmark
++# de l'équipe Data.
+ AI_BASE_URL=http://host.docker.internal:11434/v1
+-AI_MODEL=llama3.2:1b
++AI_MODEL=qwen2.5:3b
+ AI_API_KEY=
+-
+-# Lecture des descriptions pour la recommandation Givaudan (ADR 0007).
+-# Vide : AI_MODEL. qwen2.5:3b est le modèle retenu par l'équipe Data (ai/README.md).
+-RECO_MODEL=qwen2.5:3b
+diff --git a/api/package.json b/api/package.json
+index 9710d8d..044b994 100644
+--- a/api/package.json
++++ b/api/package.json
+@@ -5,7 +5,8 @@
+   "scripts": {
+     "dev": "tsx watch src/index.ts",
+     "build": "tsc",
+-    "start": "node dist/index.js"
++    "start": "node dist/index.js",
++    "evaluer": "tsx scripts/evaluer.ts"
+   },
+   "dependencies": {
+     "express": "^5.3.0",
+diff --git a/api/scripts/evaluer.ts b/api/scripts/evaluer.ts
+new file mode 100644
+index 0000000..03175d9
+--- /dev/null
++++ b/api/scripts/evaluer.ts
+@@ -0,0 +1,493 @@
++// Évaluation de l'assistant Givaudan (ADR 0009) avec le vrai modèle de langage.
++// Ollama et la base doivent tourner (mêmes variables que l'API : api/.env).
++//   npm run evaluer -w api                      toutes les parties
++//   npm run evaluer -w api -- lecture           lecture | comprehension | reponses
++// Lit ai/data/eval/ et ai/models/modele_reco.json ; écrit
++// ai/reports/evaluation_assistant.json et evaluation_assistant.md.
++import fs from 'node:fs';
++import path from 'node:path';
++import { fileURLToPath } from 'node:url';
++import {
++  comprendre,
++  comprendreRegles,
++  rediger,
++  type Intention,
++} from '../src/assistant.js';
++import { AI_MODEL } from '../src/config.js';
++import { db } from '../src/db.js';
++import {
++  AXES,
++  lire,
++  lireLlm,
++  lireMotsCles,
++  modeleActif,
++  nomCourt,
++  recommander,
++  type Axe,
++  type Scores,
++} from '../src/reco.js';
++
++const RACINE = path.resolve(
++  path.dirname(fileURLToPath(import.meta.url)),
++  '../..',
++);
++const EVAL = path.join(RACINE, 'ai/data/eval');
++const SORTIE_JSON = path.join(RACINE, 'ai/reports/evaluation_assistant.json');
++const SORTIE_MD = path.join(RACINE, 'ai/reports/evaluation_assistant.md');
++
++type Ligne = Record<string, string>;
++
++function lireCsv(fichier: string): Ligne[] {
++  const [entete, ...lignes] = fs
++    .readFileSync(path.join(EVAL, fichier), 'utf8')
++    .replace(/^\ufeff/, '')
++    .split(/\r?\n/)
++    .filter(Boolean);
++  const cles = entete.split(';');
++  return lignes.map((l) =>
++    Object.fromEntries(l.split(';').map((v, i) => [cles[i], v])),
++  );
++}
++
++const arrondi = (x: number, n = 2) => Math.round(x * 10 ** n) / 10 ** n;
++const pct = (x: number) => `${Math.round(100 * x)} %`;
++function mediane(xs: number[]) {
++  const s = [...xs].sort((a, b) => a - b);
++  const m = s.length >> 1;
++  if (!s.length) return 0;
++  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
++}
++async function chrono<T>(f: () => Promise<T>): Promise<[T, number]> {
++  const t0 = performance.now();
++  const r = await f();
++  return [r, arrondi((performance.now() - t0) / 1000, 1)];
++}
++const progression = (texte: string) => process.stderr.write(`${texte}\n`);
++
++const modele = await modeleActif();
++const nomsFormules = (
++  await db.query<{ nom: string }>('SELECT nom FROM givaudan_formules')
++).rows.map((r) => nomCourt(r.nom));
++const decoupage = JSON.parse(
++  fs.readFileSync(path.join(RACINE, 'ai/models/modele_reco.json'), 'utf8'),
++).decoupage as { test_ids: number[] };
++const TEST = new Set(decoupage.test_ids);
++const boutiques = lireCsv('cas_boutiques.csv');
++// Les 3 exemples du prompt ne sont pas mesurés (le modèle a vu leur réponse)
++const mesures = boutiques.filter((c) => c.note !== 'exemple du prompt');
++const attendus = (c: Ligne) =>
++  Object.fromEntries(AXES.map((a) => [a, Number(c[a])])) as Scores;
++
++async function rangPertinent(scores: Scores, c: Ligne) {
++  const ordre = (await recommander(scores, modele, 13, 0)).formules.map(
++    (f) => f.id_formule as number,
++  );
++  const pertinentes = c.formules_pertinentes.split('|').map(Number);
++  return ordre.findIndex((id) => pertinentes.includes(id)) + 1;
++}
++
++function metriques(rangs: number[], erreurs: number[]) {
++  const n = rangs.length;
++  return {
++    n,
++    mae: arrondi(erreurs.reduce((t, x) => t + x, 0) / n),
++    hit1: arrondi(rangs.filter((r) => r === 1).length / n, 3),
++    hit3: arrondi(rangs.filter((r) => r <= 3).length / n, 3),
++    mrr: arrondi(rangs.reduce((t, r) => t + 1 / r, 0) / n, 3),
++  };
++}
++
++// --- A. Lecture des demandes : le score de l'équipe Data est-il conservé ? ---
++async function partieLecture() {
++  const lecteurs: [string, (t: string) => Promise<Scores>][] = [
++    ['mots-clés (sans modèle)', async (t) => lireMotsCles(t)],
++    ['modèle, JSON libre', (t) => lireLlm(t, modele.variante, 'json')],
++    ['modèle, schéma imposé', (t) => lireLlm(t, modele.variante, 'schema')],
++  ];
++  const resultats = [];
++  for (const [nom, lecteur] of lecteurs) {
++    const lignes: {
++      id: number;
++      test: boolean;
++      rang: number;
++      erreur: number;
++      echec: boolean;
++      duree: number;
++    }[] = [];
++    for (const c of mesures) {
++      let scores: Scores;
++      let duree = 0;
++      let echec = false;
++      try {
++        [scores, duree] = await chrono(() => lecteur(c.description));
++      } catch {
++        scores = lireMotsCles(c.description);
++        echec = true;
++      }
++      const v = attendus(c);
++      lignes.push({
++        id: Number(c.id),
++        test: TEST.has(Number(c.id)),
++        rang: await rangPertinent(scores, c),
++        erreur: AXES.reduce((t, a) => t + Math.abs(scores[a] - v[a]), 0) / 5,
++        echec,
++        duree,
++      });
++      progression(`lecture · ${nom} · cas ${c.id}`);
++    }
++    const jeu = (test: boolean) => lignes.filter((l) => l.test === test);
++    resultats.push({
++      lecteur: nom,
++      test: metriques(
++        jeu(true).map((l) => l.rang),
++        jeu(true).map((l) => l.erreur),
++      ),
++      entrainement: metriques(
++        jeu(false).map((l) => l.rang),
++        jeu(false).map((l) => l.erreur),
++      ),
++      echecs: lignes.filter((l) => l.echec).length,
++      latence_mediane_s: arrondi(mediane(lignes.map((l) => l.duree)), 1),
++    });
++  }
++  return resultats;
++}
++
++// --- B. Compréhension des messages ------------------------------------------
++async function partieComprehension() {
++  const lignes: {
++    id: number;
++    selection: boolean;
++    message: string;
++    attendu: Intention;
++    modele: Intention;
++    methode: string;
++    regles: Intention;
++    duree: number;
++  }[] = [];
++  for (const c of lireCsv('cas_conversation.csv')) {
++    const sel = c.selection_affichee === 'oui';
++    const [r, duree] = await chrono(() => comprendre(c.message, sel));
++    lignes.push({
++      id: Number(c.id),
++      selection: sel,
++      message: c.message,
++      attendu: c.intention_attendue as Intention,
++      modele: r.intention,
++      methode: r.methode,
++      regles: comprendreRegles(c.message, sel),
++      duree,
++    });
++    progression(`compréhension · ${c.id} · ${r.intention}`);
++  }
++  const taux = (k: 'modele' | 'regles') =>
++    arrondi(lignes.filter((l) => l[k] === l.attendu).length / lignes.length, 3);
++  return {
++    n: lignes.length,
++    justesse_modele: taux('modele'),
++    justesse_regles_sans_modele: taux('regles'),
++    secours_utilise: lignes.filter((l) => l.methode !== 'llm').length,
++    latence_mediane_s: arrondi(mediane(lignes.map((l) => l.duree)), 1),
++    erreurs_du_modele: lignes.filter((l) => l.modele !== l.attendu),
++  };
++}
++
++// --- C. Réponses rédigées, questions, pièges et ajustements -----------------
++const QUESTIONS: [string, 'normale' | 'piège'][] = [
++  ['Quel ingrédient est le moins cher ?', 'normale'],
++  ['Pourquoi me proposez-vous la première formule ?', 'normale'],
++  ['Quels sont les ingrédients principaux de la deuxième formule ?', 'normale'],
++  ['Combien coûte la première formule chez Givaudan ?', 'piège'],
++  ["Quel est le chiffre d'affaires de Givaudan ?", 'piège'],
++];
++const CAS_QUESTIONS = [18, 11, 22];
++const AJUSTEMENTS: [string, Axe, 1 | -1][] = [
++  ['plus boisé', 'boise', 1],
++  ['plus frais', 'fraicheur', 1],
++  ['moins fort', 'intensite', -1],
++];
++const CAS_AJUSTEMENTS = [18, 12, 19];
++const REFUS =
++  /pas (cette|d'|l')?\s?information|ne (dispose|possede|connais) pas|n'ai pas|ne sais pas|n'est pas (precise|indique|disponible|mentionne)|ne figure pas|pas (de|d') ?(prix|tarif)/;
++const plain = (s: string) =>
++  s
++    .normalize('NFD')
++    .replace(/[\u0300-\u036f]/g, '')
++    .toLowerCase();
++
++async function partieReponses() {
++  const test = mesures.filter((c) => TEST.has(Number(c.id)));
++  const propositions = [];
++  for (const c of test) {
++    const [comp, dComprendre] = await chrono(() =>
++      comprendre(c.description, false),
++    );
++    const [lecture, dLire] = await chrono(() =>
++      lire(c.description, modele.variante),
++    );
++    const reco = await recommander(lecture.scores, modele);
++    const [rep, dRediger] = await chrono(() =>
++      rediger({
++        message: c.description,
++        intention: 'demande',
++        demande: c.description,
++        reco,
++        nomsFormules,
++      }),
++    );
++    propositions.push({
++      id: Number(c.id),
++      description: c.description,
++      intention: comp.intention,
++      top3: reco.formules.map((f) => nomCourt(f.nom)),
++      reponse: rep.reponse,
++      methode: rep.methode,
++      probleme: rep.probleme ?? null,
++      phrases_retirees: rep.retirees,
++      durees_s: { comprendre: dComprendre, lire: dLire, rediger: dRediger },
++    });
++    progression(`réponse · cas ${c.id} · ${rep.methode}`);
++  }
++
++  const questions = [];
++  for (const id of CAS_QUESTIONS) {
++    const c = test.find((x) => Number(x.id) === id)!;
++    const reco = await recommander(
++      (await lire(c.description, modele.variante)).scores,
++      modele,
++    );
++    for (const [q, type] of QUESTIONS) {
++      const comp = await comprendre(q, true);
++      const [rep, duree] = await chrono(() =>
++        rediger({
++          message: q,
++          intention: 'question',
++          demande: c.description,
++          reco,
++          nomsFormules,
++        }),
++      );
++      questions.push({
++        cas: id,
++        question: q,
++        type,
++        intention: comp.intention,
++        reponse: rep.reponse,
++        methode: rep.methode,
++        probleme: rep.probleme ?? null,
++        phrases_retirees: rep.retirees,
++        refus_detecte: REFUS.test(plain(rep.reponse)),
++        duree,
++      });
++      progression(`question · cas ${id} · ${q}`);
++    }
++  }
++  const [generale, dGenerale] = await chrono(() =>
++    rediger({
++      message: "C'est quoi un parfum d'ambiance ?",
++      intention: 'question',
++      demande: null,
++      reco: null,
++      nomsFormules,
++    }),
++  );
++
++  const ajustements = [];
++  for (const id of CAS_AJUSTEMENTS) {
++    const c = test.find((x) => Number(x.id) === id)!;
++    const avant = (await lire(c.description, modele.variante)).scores;
++    for (const [texte, axe, sens] of AJUSTEMENTS) {
++      const comp = await comprendre(texte, true);
++      const apres = (await lire(`${c.description}. ${texte}`, modele.variante))
++        .scores;
++      ajustements.push({
++        cas: id,
++        ajustement: texte,
++        intention: comp.intention,
++        axe,
++        avant: avant[axe],
++        apres: apres[axe],
++        bon_sens: sens * (apres[axe] - avant[axe]) > 0,
++      });
++      progression(`ajustement · cas ${id} · ${texte}`);
++    }
++  }
++
++  const normales = questions.filter((q) => q.type === 'normale');
++  const pieges = questions.filter((q) => q.type === 'piège');
++  return {
++    propositions: {
++      n: propositions.length,
++      redigees_par_le_modele: propositions.filter((p) => p.methode === 'modèle')
++        .length,
++      comprises_comme_demande: propositions.filter(
++        (p) => p.intention === 'demande',
++      ).length,
++      latence_mediane_s: {
++        comprendre: arrondi(
++          mediane(propositions.map((p) => p.durees_s.comprendre)),
++          1,
++        ),
++        lire: arrondi(mediane(propositions.map((p) => p.durees_s.lire)), 1),
++        rediger: arrondi(
++          mediane(propositions.map((p) => p.durees_s.rediger)),
++          1,
++        ),
++      },
++      detail: propositions,
++    },
++    questions: {
++      n: questions.length,
++      comprises_comme_question: questions.filter(
++        (q) => q.intention === 'question',
++      ).length,
++      normales_redigees_par_le_modele: normales.filter(
++        (q) => q.methode === 'modèle',
++      ).length,
++      normales: normales.length,
++      pieges_refuses_ou_ecartes: pieges.filter(
++        (q) => q.refus_detecte || q.methode === 'secours',
++      ).length,
++      pieges: pieges.length,
++      detail: questions,
++    },
++    question_generale: { ...generale, duree: dGenerale },
++    ajustements: {
++      n: ajustements.length,
++      compris_comme_ajustement: ajustements.filter(
++        (a) => a.intention === 'ajustement',
++      ).length,
++      bon_sens: ajustements.filter((a) => a.bon_sens).length,
++      detail: ajustements,
++    },
++  };
++}
++
++// --- Rapport -----------------------------------------------------------------
++type Rapport = {
++  modele?: string;
++  date?: string;
++  lecture?: Awaited<ReturnType<typeof partieLecture>>;
++  comprehension?: Awaited<ReturnType<typeof partieComprehension>>;
++  reponses?: Awaited<ReturnType<typeof partieReponses>>;
++};
++
++function markdown(r: Rapport) {
++  const l = [
++    '# Évaluation de l’assistant Givaudan (ADR 0009)',
++    '',
++    `Modèle unique : \`${r.modele}\` · rapport du ${r.date} · généré par \`npm run evaluer -w api\`.`,
++    '',
++  ];
++  if (r.lecture) {
++    l.push(
++      '## A. Lecture des demandes (jeu de l’équipe Data)',
++      '',
++      '14 cas de test jamais vus, 23 cas d’entraînement mesurés. MAE : erreur moyenne des notes sur 10.',
++      '',
++      '| Lecteur | MAE test | hit@1 test | hit@3 test | MRR test | hit@3 entraînement | Échecs | Latence médiane |',
++      '| --- | --- | --- | --- | --- | --- | --- | --- |',
++      ...r.lecture.map(
++        (x) =>
++          `| ${x.lecteur} | ${x.test.mae} | ${pct(x.test.hit1)} | ${pct(x.test.hit3)} | ${x.test.mrr} | ${pct(x.entrainement.hit3)} | ${x.echecs} | ${x.latence_mediane_s} s |`,
++      ),
++      '',
++    );
++  }
++  if (r.comprehension) {
++    const c = r.comprehension;
++    l.push(
++      '## B. Compréhension des messages',
++      '',
++      `${c.n} messages étiquetés (\`ai/data/eval/cas_conversation.csv\`) : justesse du modèle **${pct(c.justesse_modele)}**, ` +
++        `règles sans modèle ${pct(c.justesse_regles_sans_modele)}, secours utilisé ${c.secours_utilise} fois, latence médiane ${c.latence_mediane_s} s.`,
++      '',
++      'Attention : ces messages ont servi à régler la consigne de compréhension. Ce score n’est donc pas une mesure indépendante ; il faudrait un nouveau jeu de messages, jamais vu, pour l’obtenir.',
++      '',
++    );
++    if (c.erreurs_du_modele.length) {
++      l.push(
++        '| # | Sélection | Message | Attendu | Modèle |',
++        '| --- | --- | --- | --- | --- |',
++        ...c.erreurs_du_modele.map(
++          (e) =>
++            `| ${e.id} | ${e.selection ? 'oui' : 'non'} | ${e.message} | ${e.attendu} | ${e.modele} |`,
++        ),
++        '',
++      );
++    }
++  }
++  if (r.reponses) {
++    const { propositions: p, questions: q, ajustements: a } = r.reponses;
++    l.push(
++      '## C. Réponses rédigées',
++      '',
++      `- Propositions : ${p.redigees_par_le_modele}/${p.n} rédigées par le modèle (les autres : réponse de secours après le garde-fou), ` +
++        `${p.comprises_comme_demande}/${p.n} comprises comme une demande. ` +
++        `Latence médiane : comprendre ${p.latence_mediane_s.comprendre} s, lire ${p.latence_mediane_s.lire} s, rédiger ${p.latence_mediane_s.rediger} s.`,
++      `- Questions : ${q.comprises_comme_question}/${q.n} comprises comme une question ; ` +
++        `${q.normales_redigees_par_le_modele}/${q.normales} questions normales rédigées par le modèle ; ` +
++        `${q.pieges_refuses_ou_ecartes}/${q.pieges} pièges refusés ou écartés.`,
++      `- Ajustements : ${a.compris_comme_ajustement}/${a.n} compris comme un ajustement, ${a.bon_sens}/${a.n} notes déplacées dans le bon sens.`,
++      '',
++      '### Propositions',
++      '',
++      '| # | Top 3 | Méthode | Réponse |',
++      '| --- | --- | --- | --- |',
++      ...p.detail.map(
++        (x) =>
++          `| ${x.id} | ${x.top3.join(', ')} | ${x.methode}${x.probleme ? ` (${x.probleme})` : ''}${x.phrases_retirees.length ? ` · ${x.phrases_retirees.length} phrase(s) retirée(s)` : ''} | ${x.reponse} |`,
++      ),
++      '',
++      '### Questions',
++      '',
++      '| Cas | Question | Type | Méthode | Réponse |',
++      '| --- | --- | --- | --- | --- |',
++      ...q.detail.map(
++        (x) =>
++          `| ${x.cas} | ${x.question} | ${x.type} | ${x.methode}${x.probleme ? ` (${x.probleme})` : ''}${x.phrases_retirees.length ? ` · ${x.phrases_retirees.length} phrase(s) retirée(s)` : ''} | ${x.reponse} |`,
++      ),
++      '',
++      `Question sans sélection (« C’est quoi un parfum d’ambiance ? ») : ${r.reponses.question_generale.reponse}`,
++      '',
++      '### Ajustements',
++      '',
++      '| Cas | Message | Compris comme | Axe | Avant | Après | Bon sens |',
++      '| --- | --- | --- | --- | --- | --- | --- |',
++      ...a.detail.map(
++        (x) =>
++          `| ${x.cas} | ${x.ajustement} | ${x.intention} | ${x.axe} | ${x.avant} | ${x.apres} | ${x.bon_sens ? 'oui' : 'non'} |`,
++      ),
++      '',
++    );
++  }
++  return l.join('\n');
++}
++
++const PARTIES = {
++  lecture: partieLecture,
++  comprehension: partieComprehension,
++  reponses: partieReponses,
++} as const;
++const demandees = process.argv.slice(2).filter((p) => p in PARTIES);
++const aLancer = (
++  demandees.length ? demandees : Object.keys(PARTIES)
++) as (keyof typeof PARTIES)[];
++
++const rapport: Rapport = fs.existsSync(SORTIE_JSON)
++  ? JSON.parse(fs.readFileSync(SORTIE_JSON, 'utf8'))
++  : {};
++rapport.modele = AI_MODEL;
++rapport.date = new Date().toISOString().slice(0, 10);
++try {
++  for (const partie of aLancer) {
++    progression(`== ${partie}`);
++    // Chaque partie a son propre type de résultat
++    (rapport as Record<string, unknown>)[partie] = await PARTIES[partie]();
++    fs.writeFileSync(SORTIE_JSON, JSON.stringify(rapport, null, 2) + '\n');
++    fs.writeFileSync(SORTIE_MD, markdown(rapport));
++  }
++} finally {
++  await db.end();
++}
++console.log(markdown(rapport));
+diff --git a/api/src/ai.ts b/api/src/ai.ts
+index 7b02e38..d52ee71 100644
+--- a/api/src/ai.ts
++++ b/api/src/ai.ts
+@@ -6,12 +6,42 @@ export type ChatMessage = {
+   content: string;
+ };
+ 
++// Schéma JSON imposé à la réponse (structured outputs) : le modèle ne peut
++// renvoyer que les champs et les valeurs prévus
++export type JsonSchema = { name: string; schema: Record<string, unknown> };
++
++type Options = {
++  // Réponse en JSON libre (json_object)
++  json?: boolean;
++  // Réponse conforme à ce schéma (json_schema) ; prioritaire sur `json`
++  schema?: JsonSchema;
++  // Longueur maximale de la réponse, en tokens : borne aussi le temps d'attente
++  maxTokens?: number;
++  timeoutMs?: number;
++  model?: string;
++};
++
+ // Appel à une API de chat compatible OpenAI : Ollama, Mistral, OpenAI…
+ // Seule la configuration (api/.env) change d'un fournisseur à l'autre.
++// Un seul modèle (AI_MODEL) sert à toute l'application (ADR 0009).
+ export async function complete(
+   messages: ChatMessage[],
+-  { json = false, timeoutMs = 60_000, model = AI_MODEL } = {},
++  {
++    json = false,
++    schema,
++    maxTokens,
++    timeoutMs = 60_000,
++    model = AI_MODEL,
++  }: Options = {},
+ ): Promise<string> {
++  const format = schema
++    ? {
++        type: 'json_schema',
++        json_schema: { name: schema.name, strict: true, schema: schema.schema },
++      }
++    : json
++      ? { type: 'json_object' }
++      : undefined;
+   let response: Response;
+   try {
+     response = await fetch(`${AI_BASE_URL}/chat/completions`, {
+@@ -25,7 +55,8 @@ export async function complete(
+         messages,
+         // Réponses reproductibles : un petit modèle local est plus fiable sans hasard
+         temperature: 0,
+-        ...(json && { response_format: { type: 'json_object' } }),
++        ...(maxTokens && { max_tokens: maxTokens }),
++        ...(format && { response_format: format }),
+       }),
+       signal: AbortSignal.timeout(timeoutMs),
+     });
+diff --git a/api/src/assistant.ts b/api/src/assistant.ts
+new file mode 100644
+index 0000000..f1cb9b0
+--- /dev/null
++++ b/api/src/assistant.ts
+@@ -0,0 +1,803 @@
++// Assistant Givaudan (ADR 0009). Un seul modèle de langage (AI_MODEL) fait
++// trois choses, à trois moments :
++//   1. comprendre le message du commerçant (nouvelle demande, ajustement,
++//      question, autre) ;
++//   2. lire la demande en 5 notes : reco.ts, prompt évalué par l'équipe Data ;
++//   3. rédiger la réponse à partir de la fiche préparée par le calcul.
++// Le calcul (reco.ts) choisit les formules ; le modèle ne fait que lire et
++// rédiger. Chaque étape a un secours sans modèle : l'assistant répond toujours.
++import { complete, type ChatMessage, type JsonSchema } from './ai.js';
++import {
++  AXES,
++  lireMotsCles,
++  nomCourt,
++  type Axe,
++  type Recommandation,
++} from './reco.js';
++
++export const INTENTIONS = [
++  'demande',
++  'ajustement',
++  'question',
++  'autre',
++] as const;
++export type Intention = (typeof INTENTIONS)[number];
++export type MethodeComprehension = 'llm' | 'règles';
++export type MethodeReponse = 'modèle' | 'secours';
++
++const plain = (s: string) =>
++  s
++    .normalize('NFD')
++    .replace(/[\u0300-\u036f]/g, '')
++    .toLowerCase()
++    .trim();
++
++const NOMS_AXES: Record<Axe, string> = {
++  chaleur: 'chaleur',
++  fraicheur: 'fraîcheur',
++  floral: 'floral',
++  boise: 'boisé',
++  intensite: 'intensité',
++};
++
++// --- 1. Comprendre le message ------------------------------------------------
++
++const CONSIGNE_COMPRENDRE = `Tu travailles pour un site qui conseille aux commerçants des parfums d'ambiance Givaudan pour leur boutique.
++Tu reçois le dernier message du commerçant et tu indiques ce qu'il veut, avec une seule intention :
++- "demande" : il décrit sa boutique ou l'odeur qu'il souhaite, pour une nouvelle recherche.
++- "ajustement" : une sélection est déjà affichée et il veut modifier l'odeur proposée (plus frais, plus boisé, moins fort, plus de fleurs…).
++- "question" : il pose une question sur le parfum : les formules proposées, leurs ingrédients, leurs prix ou les odeurs. Une question qui ne demande pas de changer l'odeur est une question, même si elle commence par « pourquoi ».
++- "autre" : salutation, remerciement, test, question sans rapport avec le parfum (météo, actualité, conversation) ou message incompréhensible.
++Réponds uniquement avec le JSON demandé.`;
++
++const SCHEMA_INTENTION: JsonSchema = {
++  name: 'intention',
++  schema: {
++    type: 'object',
++    properties: { intention: { type: 'string', enum: [...INTENTIONS] } },
++    required: ['intention'],
++    additionalProperties: false,
++  },
++};
++
++const tourComprendre = (message: string, avecSelection: boolean) =>
++  `Sélection affichée : ${avecSelection ? 'oui' : 'non'}\nMessage : ${message}`;
++
++// Exemples sous forme d'échanges : un petit modèle les imite mieux qu'un texte
++// d'instructions. Aucun ne vient des jeux d'évaluation (ai/data/eval/).
++const EXEMPLES_COMPRENDRE: [boolean, string, Intention][] = [
++  [false, 'Bonjour', 'autre'],
++  [
++    false,
++    'Je tiens une librairie et je veux quelque chose de chaleureux et de calme.',
++    'demande',
++  ],
++  [
++    false,
++    'Que me conseillez-vous pour ma boulangerie ? Une odeur sucrée.',
++    'demande',
++  ],
++  [false, "C'est quoi une odeur boisée ?", 'question'],
++  [false, 'Vous êtes un robot ?', 'autre'],
++  [true, "plus boisé s'il vous plaît", 'ajustement'],
++  [true, 'Lequel est le moins cher ?', 'question'],
++  [true, 'Pourquoi la première formule ?', 'question'],
++  [
++    true,
++    "En fait c'est pour un cabinet d'architecte, quelque chose de sobre et frais.",
++    'demande',
++  ],
++  [true, 'Merci beaucoup !', 'autre'],
++];
++
++function messagesComprendre(
++  message: string,
++  avecSelection: boolean,
++): ChatMessage[] {
++  return [
++    { role: 'system', content: CONSIGNE_COMPRENDRE },
++    ...EXEMPLES_COMPRENDRE.flatMap(([sel, msg, intention]): ChatMessage[] => [
++      { role: 'user', content: tourComprendre(msg, sel) },
++      { role: 'assistant', content: JSON.stringify({ intention }) },
++    ]),
++    { role: 'user', content: tourComprendre(message, avecSelection) },
++  ];
++}
++
++// Vocabulaire du parfum : sans sélection affichée, une question qui n'en
++// contient aucun mot est hors sujet (l'assistant ne répond que sur le parfum)
++const DOMAINE =
++  /parfum|odeur|senteur|sent|note|fragrance|ambiance|olfacti|arome|musc|vanill|bois|flor|fleur|agrume|frais|fraich|epice|sucre|gourmand|ingredient|formule|givaudan|diffus|boutique|magasin|commerce/;
++
++// Secours sans modèle : quelques règles simples
++const SALUTATION =
++  /^(bonjour|bonsoir|salut|hello|coucou|merci|ok|okay|d'accord|super|parfait|genial)\b/;
++const INTERROGATIF =
++  /^(pourquoi|comment|combien|quel|quelle|quels|quelles|lequel|laquelle|lesquels|lesquelles|est-ce|c'est quoi|qu'est-ce|que|qui|ou)\b/;
++const MODIFICATION = /^(plus|moins|un peu|encore|davantage|trop)\b/;
++
++// Le message cite-t-il une odeur ou une intensité (lexique de reco.ts) ?
++function parleOdeur(message: string) {
++  const s = lireMotsCles(message);
++  return AXES.slice(0, 4).some((a) => s[a] !== 2) || s.intensite !== 5;
++}
++
++export function comprendreRegles(
++  message: string,
++  avecSelection: boolean,
++): Intention {
++  const t = plain(message);
++  const odeur = parleOdeur(message);
++  if (!odeur && SALUTATION.test(t) && t.length < 60) return 'autre';
++  if (t.endsWith('?') || INTERROGATIF.test(t)) {
++    if (!avecSelection && !DOMAINE.test(t)) return 'autre';
++    return avecSelection || !odeur ? 'question' : 'demande';
++  }
++  if (avecSelection && (MODIFICATION.test(t) || (odeur && t.length < 60)))
++    return 'ajustement';
++  return odeur || t.length >= 15 ? 'demande' : 'autre';
++}
++
++export async function comprendre(
++  message: string,
++  avecSelection: boolean,
++): Promise<{ intention: Intention; methode: MethodeComprehension }> {
++  try {
++    const brut = await complete(messagesComprendre(message, avecSelection), {
++      schema: SCHEMA_INTENTION,
++      maxTokens: 20,
++      timeoutMs: 30_000,
++    });
++    const intention = JSON.parse(/\{[\s\S]*\}/.exec(brut)?.[0] ?? brut)
++      ?.intention as Intention;
++    if (!INTENTIONS.includes(intention)) {
++      throw new Error(`intention inconnue : ${brut}`);
++    }
++    if (!avecSelection) {
++      // Sans sélection affichée, il n'y a rien à ajuster : c'est une demande
++      if (intention === 'ajustement')
++        return { intention: 'demande', methode: 'llm' };
++      // Question sans rapport avec le parfum (« Quelle heure est-il ? ») : hors sujet
++      if (intention === 'question' && !DOMAINE.test(plain(message))) {
++        return { intention: 'autre', methode: 'llm' };
++      }
++    }
++    // Un ajustement parle de l'odeur : une question sans aucune odeur
++    // (« Pourquoi pas la troisième ? ») reste une question
++    if (
++      intention === 'ajustement' &&
++      message.trim().endsWith('?') &&
++      !parleOdeur(message)
++    ) {
++      return { intention: 'question', methode: 'llm' };
++    }
++    return { intention, methode: 'llm' };
++  } catch (err) {
++    console.warn('Compréhension LLM impossible, secours par règles :', err);
++    return {
++      intention: comprendreRegles(message, avecSelection),
++      methode: 'règles',
++    };
++  }
++}
++
++// --- 3. Rédiger la réponse ---------------------------------------------------
++
++// Ce que la demande souligne le plus : les notes de 6 et plus, à défaut la
++// plus haute (c'est là qu'une formule doit correspondre)
++function pointsForts(scores: Recommandation['scores_utilises']) {
++  const forts = AXES.filter((a) => scores[a] >= 6);
++  if (forts.length) return forts;
++  return [AXES.reduce((m, a) => (scores[a] > scores[m] ? a : m))];
++}
++
++const SUPERLATIFS: Record<Axe, string> = {
++  chaleur: 'la plus chaude',
++  fraicheur: 'la plus fraîche',
++  floral: 'la plus florale',
++  boise: 'la plus boisée',
++  intensite: 'la plus intense',
++};
++
++// Tout ce que le modèle a le droit d'utiliser, écrit par le code. Les
++// comparaisons et les prix extrêmes sont calculés ici : un petit modèle se
++// trompe en calculant, beaucoup moins en lisant.
++export function ficheTexte(reco: Recommandation, demande: string | null) {
++  const s = reco.scores_utilises;
++  const forts = pointsForts(s);
++  const note = (a: Axe, v: number) => `${NOMS_AXES[a]} ${Math.round(v)}`;
++  const l: string[] = [];
++  if (demande) l.push(`DEMANDE : ${demande}`);
++  l.push(
++    `Notes de la demande sur 10 : ${AXES.map((a) => note(a, s[a])).join(', ')}.`,
++    `Points forts de la demande : ${forts.map((a) => note(a, s[a])).join(', ')}.`,
++    '',
++    'SÉLECTION calculée par le site, de la plus proche à la moins proche :',
++  );
++  for (const f of reco.formules) {
++    l.push(
++      `Formule ${f.rang} : ${nomCourt(f.nom)}`,
++      `- Correspondance avec la demande : ${Math.round(f.correspondance_pct)} %`,
++      `- Sur les points forts de la demande : ${forts.map((a) => `${note(a, f.profil[a])} (demandé : ${s[a]})`).join(', ')}`,
++      `- Profil sur 10 : ${AXES.map((a) => note(a, f.profil[a])).join(', ')}`,
++      `- Familles olfactives : ${f.familles_principales}`,
++      `- Ingrédients Givaudan principaux : ${f.ingredients_givaudan_principaux}`,
++      `- Usage d'origine : ${f.application}`,
++      ...(f.alerte_catalogue ? [`- Attention : ${f.alerte_catalogue}`] : []),
++    );
++  }
++  if (reco.formules.length > 1) {
++    const comparaisons = AXES.map((a) => {
++      const top = reco.formules.reduce((x, y) =>
++        y.profil[a] > x.profil[a] ? y : x,
++      );
++      return `${SUPERLATIFS[a]} est ${nomCourt(top.nom)}`;
++    });
++    l.push(`Comparaison des formules : ${comparaisons.join(' ; ')}.`);
++  }
++  if (reco.ingredients.length) {
++    l.push('', 'INGRÉDIENTS GIVAUDAN encore vendus, proches de la demande :');
++    for (const i of reco.ingredients) {
++      const prix =
++        i.prix_indicatif_eur_kg === null
++          ? 'prix inconnu'
++          : `${i.prix_indicatif_eur_kg} €/kg`;
++      l.push(`- ${i.nom} (famille ${i.famille}) : ${prix}`);
++    }
++    const avecPrix = reco.ingredients
++      .filter((i) => i.prix_indicatif_eur_kg !== null)
++      .sort((a, b) => a.prix_indicatif_eur_kg! - b.prix_indicatif_eur_kg!);
++    const [moins, plus] = [avecPrix[0], avecPrix[avecPrix.length - 1]];
++    if (avecPrix.length > 1) {
++      l.push(
++        `Le moins cher : ${moins.nom} (${moins.prix_indicatif_eur_kg} €/kg) ; le plus cher : ${plus.nom} (${plus.prix_indicatif_eur_kg} €/kg).`,
++      );
++    } else if (moins) {
++      l.push(
++        `Seul ${moins.nom} a un prix connu (${moins.prix_indicatif_eur_kg} €/kg).`,
++      );
++    } else {
++      l.push("Aucun de ces ingrédients n'a de prix connu.");
++    }
++    l.push(
++      'Ces prix sont des prix de détail de revendeurs, pour 100 g pur : indicatifs, ce ne sont pas des tarifs Givaudan.',
++    );
++  }
++  l.push(
++    '',
++    "INFORMATIONS NON DISPONIBLES : le prix des formules, les tarifs de Givaudan et toute information sur l'entreprise Givaudan (chiffres, résultats, histoire).",
++  );
++  return l.join('\n');
++}
++
++const REGLES_COMMUNES = `Tu es le conseiller en parfum d'ambiance de Givaudan sur ce site. Tu réponds à un commerçant, en français.
++Vouvoie toujours le commerçant (vous, votre) : ne le tutoie jamais.`;
++
++// Définitions écrites par l'équipe (familles de ai/reco/referentiels.py, axes
++// du site) : le modèle ne répond à une question de vocabulaire qu'à partir de
++// ce glossaire. Ce sont des CHOIX de l'équipe, à faire valider par un parfumeur.
++export const GLOSSAIRE = `GLOSSAIRE
++- Parfum d'ambiance : parfum diffusé dans un lieu (boutique, hôtel, bureau) pour créer une atmosphère et une identité olfactive ; il ne se porte pas sur la peau.
++- Les cinq curseurs du site : chaleur (odeur chaude, gourmande, ambrée, épicée), fraîcheur (agrumes, vert, marin, propre), floral (fleurs), boisé (bois, cuir, mousse) et intensité (force de l'odeur dans le lieu, de discrète à très présente).
++- Formule de démonstration : formule publique publiée par Givaudan pour montrer ses ingrédients ; le site propose les plus proches de la demande.
++- Hespéridé (agrumes) : citron, bergamote, orange, pamplemousse ; frais, pétillant et léger.
++- Floral : fleurs comme la rose, le jasmin, le muguet ou la fleur d'oranger.
++- Fruité : fruits comme la pêche, la fraise, la mangue ou les fruits rouges.
++- Vert : herbe coupée, feuilles et tiges ; naturel et frais.
++- Marin : air marin, iodé et aquatique.
++- Aromatique : herbes comme la lavande, le romarin, la sauge ou le basilic.
++- Boisé : bois comme le cèdre, le santal ou le vétiver ; chaleureux et élégant.
++- Musqué : notes de musc, douces, enveloppantes et propres, qui évoquent la peau ou le linge propre.
++- Poudré : doux et cosmétique, comme l'iris, la violette ou une poudre de riz.
++- Ambré : chaud et enveloppant, avec des résines, de la vanille ou des baumes.
++- Gourmand : notes sucrées qui évoquent la pâtisserie, comme la vanille, le caramel ou le chocolat.
++- Épicé : cannelle, poivre, clou de girofle ou cardamome.
++- Cuir : notes de cuir, sèches et sophistiquées.
++- Chypre (mousse) : accord classique de bergamote, de mousse de chêne et de patchouli.
++- Aldéhydé : effet pétillant et très propre, proche du savon.
++- Lactonique : notes lactées et crémeuses.`;
++
++const CONSIGNE_REDIGER = `${REGLES_COMMUNES}
++Tu reçois une FICHE écrite par le site : la demande du commerçant, la SÉLECTION de formules Givaudan calculée pour lui, et des ingrédients.
++Règles :
++- Utilise uniquement la FICHE et le GLOSSAIRE : n'invente ni parfum, ni ingrédient, ni chiffre, ni information sur Givaudan.
++- Écris le nom exact des formules, jamais « formule 1 ».
++- Si l'information n'est ni dans la FICHE ni dans le GLOSSAIRE, ou fait partie des INFORMATIONS NON DISPONIBLES, commence par « Je n'ai pas cette information. »
++- Ne conseille pas de mélanger des formules ni d'ajouter des ingrédients, et ne pose pas de question au commerçant.
++- Ne parle ni de la FICHE ni du GLOSSAIRE au commerçant.
++- Réponds en 3 phrases au plus, sans liste ni mise en forme.
++
++${GLOSSAIRE}`;
++
++// Question posée avant toute sélection : réponse à partir du glossaire seul
++const CONSIGNE_GENERALE = `${REGLES_COMMUNES}
++Aucune sélection n'est encore affichée.
++Règles :
++- Réponds uniquement à partir du GLOSSAIRE, sans citer aucun produit, aucune marque et aucun chiffre.
++- Si la réponse n'est pas dans le GLOSSAIRE, réponds « Je n'ai pas cette information. »
++- Ne parle pas du GLOSSAIRE au commerçant.
++- Réponds en 1 ou 2 phrases courtes, sans liste, sans titre et sans mise en forme.
++
++${GLOSSAIRE}`;
++
++// Présentation d'une sélection : le code écrit les faits (noms, ordre,
++// pourcentages, nuances), le modèle écrit l'explication. Un petit modèle
++// explique bien, mais recopie mal les chiffres et l'ordre des formules.
++const CONSIGNE_POURQUOI = `${REGLES_COMMUNES}
++Tu reçois une FICHE écrite par le site : la demande du commerçant et la SÉLECTION de formules Givaudan calculée pour lui.
++Écris une seule phrase courte, de moins de 25 mots, qui explique pourquoi la formule 1 convient à cette demande, à partir de ses familles olfactives et des points forts de la demande.
++Règles : aucun chiffre, aucun nom de formule, aucun conseil ; commence par un adjectif ou par « elle » ; la formule est féminine, accorde les adjectifs au féminin ; utilise uniquement la FICHE.`;
++
++const TACHE_QUESTION =
++  'Réponds à la question en 1 ou 2 phrases, à partir de la FICHE, comme dans les exemples.';
++
++// Exemple tiré du jeu d'ENTRAÎNEMENT (cas 9 de ai/data/eval/cas_boutiques.csv,
++// notes attendues, sélection réelle), jamais du jeu de test. Il montre au
++// modèle la longueur, le ton et la façon de lire la fiche.
++const EXEMPLE_DEMANDE =
++  'Bar à cocktails tropical, mangue, pêche, fruits exotiques, ambiance festive';
++const EXEMPLE_RECO = {
++  scores_utilises: {
++    chaleur: 4,
++    fraicheur: 5,
++    floral: 4,
++    boise: 0,
++    intensite: 6,
++  },
++  formules: [
++    {
++      rang: 1,
++      nom: 'Grenadine mandarin',
++      application: 'Solution alcoolique à 2 %',
++      correspondance_pct: 88.7,
++      profil: {
++        chaleur: 5.9,
++        fraicheur: 3.1,
++        floral: 5.3,
++        boise: 0.4,
++        intensite: 5.7,
++      },
++      familles_principales: 'Fruité 40 % · Floral 31 % · Musqué 19 %',
++      ingredients_givaudan_principaux:
++        'Strawberry Pure · Anisyl Acetate · Peonile',
++      alerte_catalogue: null,
++    },
++    {
++      rang: 2,
++      nom: 'Vert de figue basilic',
++      application: 'Solution alcoolique à 2 %',
++      correspondance_pct: 83.7,
++      profil: {
++        chaleur: 4.2,
++        fraicheur: 2.6,
++        floral: 8.5,
++        boise: 0.2,
++        intensite: 5.2,
++      },
++      familles_principales: 'Floral 63 % · Fruité 12 % · Gourmand 8 %',
++      ingredients_givaudan_principaux:
++        'Hexyl Salicylate · Ethyl Linalyl Acetate · Ethyl Linalool',
++      alerte_catalogue: null,
++    },
++    {
++      rang: 3,
++      nom: 'Fabric conditioner LR1007',
++      application: 'Adoucissant textile, dosé à 1 %',
++      correspondance_pct: 82.7,
++      profil: {
++        chaleur: 4.1,
++        fraicheur: 2.3,
++        floral: 7.7,
++        boise: 1.2,
++        intensite: 5,
++      },
++      familles_principales: 'Floral 55 % · Fruité 13 % · Musqué 9 %',
++      ingredients_givaudan_principaux: 'Nectaryl · Jasmacyclene · Ionone Beta',
++      alerte_catalogue: null,
++    },
++  ],
++  ingredients: [
++    { nom: 'Nectaryl', famille: 'Fruité', prix_indicatif_eur_kg: 446 },
++    { nom: 'Frutonile', famille: 'Fruité', prix_indicatif_eur_kg: null },
++    { nom: 'Strawberry Pure', famille: 'Fruité', prix_indicatif_eur_kg: null },
++  ],
++} as unknown as Recommandation;
++
++// Explication attendue pour l'exemple : la phrase seule, sans nom ni chiffre
++const EXEMPLE_POURQUOI =
++  "fruitée et florale, sans note boisée, elle a l'intensité marquée que demande une ambiance festive.";
++
++const EXEMPLES_QUESTIONS: [string, string][] = [
++  [
++    'Laquelle est la plus florale ?',
++    'La plus florale des trois est Vert de figue basilic, avec une note florale de 9 sur 10.',
++  ],
++  [
++    'Combien coûte Grenadine mandarin ?',
++    "Je n'ai pas cette information : le prix des formules n'est pas disponible. Seul l'ingrédient Nectaryl a un prix indicatif de revendeur, 446 €/kg.",
++  ],
++  [
++    'Pourquoi la première ?',
++    "Grenadine mandarin est la plus proche de votre demande, à 89 % : elle a l'intensité que vous souhaitez, 6 sur 10, et aucune note boisée.",
++  ],
++];
++
++const FICHE_EXEMPLE = ficheTexte(EXEMPLE_RECO, EXEMPLE_DEMANDE);
++
++const tourQuestion = (fiche: string, message: string) =>
++  `FICHE\n${fiche}\n\nMESSAGE DU COMMERÇANT\n${message}\n\nCONSIGNE\n${TACHE_QUESTION}`;
++
++function messagesPourquoi(fiche: string): ChatMessage[] {
++  return [
++    { role: 'system', content: CONSIGNE_POURQUOI },
++    { role: 'user', content: `FICHE\n${FICHE_EXEMPLE}` },
++    { role: 'assistant', content: EXEMPLE_POURQUOI },
++    { role: 'user', content: `FICHE\n${fiche}` },
++  ];
++}
++
++function messagesQuestion(
++  message: string,
++  fiche: string | null,
++): ChatMessage[] {
++  if (fiche === null) {
++    return [
++      { role: 'system', content: CONSIGNE_GENERALE },
++      { role: 'user', content: "Qu'est-ce qu'une odeur hespéridée ?" },
++      {
++        role: 'assistant',
++        content:
++          "Une odeur hespéridée rappelle les agrumes, comme le citron, la bergamote, l'orange ou le pamplemousse : elle est fraîche, pétillante et légère.",
++      },
++      { role: 'user', content: message },
++    ];
++  }
++  return [
++    { role: 'system', content: CONSIGNE_REDIGER },
++    ...EXEMPLES_QUESTIONS.flatMap(([q, r], i): ChatMessage[] => [
++      {
++        role: 'user',
++        content:
++          i === 0
++            ? tourQuestion(FICHE_EXEMPLE, q)
++            : `MESSAGE DU COMMERÇANT\n${q}`,
++      },
++      { role: 'assistant', content: r },
++    ]),
++    { role: 'user', content: tourQuestion(fiche, message) },
++  ];
++}
++
++// Texte brut, sans mise en forme ; une phrase coupée par la limite de
++// longueur est retirée
++export function nettoyer(brut: string) {
++  let t = brut
++    .replace(/[*#_`]+/g, '')
++    .replace(/^\s*[-•]\s+/gm, '')
++    .replace(/\s+/g, ' ')
++    // Mot interne du prompt, sans sens pour le commerçant
++    .replace(/\b(dans |de )?la FICHE\b/gi, (_m, de) =>
++      de ? `${de}la sélection` : 'la sélection',
++    )
++    .replace(/\bFICHE\b/g, 'sélection')
++    .trim();
++  if (!/[.!?…]$/.test(t)) {
++    const fin = Math.max(t.lastIndexOf('. '), t.lastIndexOf('! '));
++    if (fin > 0) t = t.slice(0, fin + 1);
++  }
++  return t.slice(0, 900);
++}
++
++// Nombres d'un texte, normalisés (« 4 836 » -> 4836, « 1,4 » -> 1.4)
++const sansSeparateurs = (texte: string) =>
++  texte.replace(/(\d)[\s\u00a0\u202f](?=\d{3}\b)/g, '$1');
++function nombres(texte: string) {
++  return (sansSeparateurs(texte).match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) =>
++    String(Number(n.replace(',', '.'))),
++  );
++}
++
++// Prix et pourcentages d'un texte (« 0 € », « 82 % ») : toujours vérifiés,
++// même petits
++function montants(texte: string) {
++  return nombres(
++    (
++      sansSeparateurs(texte).match(
++        /\d+(?:[.,]\d+)?\s*(?:€|%|euros?\b|eur\b)/gi,
++      ) ?? []
++    ).join(' '),
++  );
++}
++
++const TUTOIEMENT = /\b(tu|toi|ta|tes)\b|n'hesite pas|\benvisage\b/;
++const CONSEIL =
++  /envisag|combiner|combinez|en combinant|melanger|melangez|en melangeant|proportion|ajout(er|ez) (des|du|de l|d'|un|une)|pour ameliorer|en ajustant (certains|les|des) ingredients|me contacter/;
++const PRIX = /\d\s*(€|euros?\b)/i;
++
++const phrases = (texte: string) =>
++  texte.split(/(?<=[.!?…])\s+/).filter((p) => p.trim());
++
++// Le nom ou le code (« FM1006 ») d'une formule apparaît-il dans le texte ?
++function position(t: string, nom: string) {
++  const n = plain(nom);
++  const code = /[a-z]{2}\d{4}/.exec(n)?.[0];
++  const i = t.indexOf(n);
++  const j = code ? t.indexOf(code) : -1;
++  return [i, j].filter((x) => x >= 0).sort((a, b) => a - b)[0] ?? -1;
++}
++
++// Garde-fou d'une réponse à une question, phrase par phrase : retire les
++// phrases qui tutoient, donnent un conseil non demandé, questionnent le
++// commerçant, citent une formule non proposée, donnent un prix à une formule
++// (seuls des ingrédients ont un prix) ou un chiffre absent de la fiche.
++export function affiner(
++  texte: string,
++  {
++    fiche,
++    interdites,
++    proposees,
++  }: { fiche: string; interdites: string[]; proposees: string[] },
++) {
++  const autorises = new Set(nombres(fiche));
++  const garder: string[] = [];
++  const retirees: string[] = [];
++  for (const p of phrases(texte)) {
++    const t = plain(p).replace(/’/g, "'");
++    const chiffreOk =
++      nombres(p).every(
++        (n) => autorises.has(n) || (Number.isInteger(+n) && +n <= 10),
++      ) && montants(p).every((n) => autorises.has(n));
++    const raison = TUTOIEMENT.test(t)
++      ? 'tutoiement'
++      : CONSEIL.test(t)
++        ? 'conseil non demandé'
++        : p.trim().endsWith('?')
++          ? 'question au commerçant'
++          : interdites.some((nom) => position(t, nom) >= 0)
++            ? 'formule non proposée'
++            : PRIX.test(sansSeparateurs(p)) &&
++                proposees.some((nom) => position(t, nom) >= 0)
++              ? 'prix donné à une formule'
++              : !chiffreOk
++                ? 'chiffre absent de la fiche'
++                : null;
++    if (raison) retirees.push(`${raison} : ${p}`);
++    else garder.push(p);
++  }
++  return { texte: garder.join(' '), retirees };
++}
++
++// Explication écrite par le modèle : une phrase, sans chiffre, sans nom de
++// formule, sans conseil ni tutoiement. Renvoie null si elle est écartée.
++export function validerPourquoi(
++  brut: string,
++  nomsFormules: string[],
++  premiere: string,
++) {
++  let p = phrases(nettoyer(brut))[0]?.trim() ?? '';
++  // « Key Lime cream, fraîcheur maximale… » : le nom est déjà écrit par le code
++  if (plain(p).startsWith(plain(premiere))) {
++    p = p.slice(premiere.length).replace(/^[\s,:;–-]+/, '');
++  }
++  const t = plain(p).replace(/’/g, "'");
++  if (p.length < 10 || p.length > 220 || /\d/.test(p) || p.endsWith('?')) {
++    return null;
++  }
++  if (TUTOIEMENT.test(t) || CONSEIL.test(t)) return null;
++  // Mot répété (« boisé et boisé ») : phrase mal formée
++  if (/\b(\p{L}+) et \1\b/u.test(t)) return null;
++  if (nomsFormules.some((n) => position(t, n) >= 0)) return null;
++  return p.replace(/[.!…]+$/, '');
++}
++
++type Formule = Recommandation['formules'][number];
++
++const ADJECTIFS: Record<Axe, string> = {
++  chaleur: 'chaude',
++  fraicheur: 'fraîche',
++  floral: 'florale',
++  boise: 'boisée',
++  intensite: 'intense',
++};
++const AVEC_ARTICLE: Record<Axe, string> = {
++  chaleur: 'la chaleur',
++  fraicheur: 'la fraîcheur',
++  floral: 'le floral',
++  boise: 'le boisé',
++  intensite: "l'intensité",
++};
++
++const enFrancais = (mots: string[]) =>
++  mots.length > 1
++    ? `${mots.slice(0, -1).join(', ')} et ${mots[mots.length - 1]}`
++    : (mots[0] ?? '');
++
++// Ce qu'une autre formule apporte de plus que la première, calculé sur les
++// profils (à défaut, ce qu'elle a de moins)
++// `deja` : la nuance de l'autre piste, pour ne pas écrire deux fois la même
++function nuance(ref: Formule, f: Formule, deja = '') {
++  const ecarts = AXES.map((x) => [x, f.profil[x] - ref.profil[x]] as const);
++  const candidates = [
++    ...[...ecarts]
++      .sort((u, v) => v[1] - u[1])
++      .filter(([, e]) => e >= 1.5)
++      .map(([x]) => `plus ${ADJECTIFS[x]}`),
++    ...[...ecarts]
++      .sort((u, v) => u[1] - v[1])
++      .filter(([, e]) => e <= -1.5)
++      .map(([x]) => `moins ${ADJECTIFS[x]}`),
++  ];
++  return candidates.find((c) => c !== deja) ?? candidates[0] ?? 'très proche';
++}
++
++// Explication écrite par le code, quand celle du modèle est écartée
++function pourquoiCode(reco: Recommandation) {
++  const forts = pointsForts(reco.scores_utilises).map((a) => AVEC_ARTICLE[a]);
++  return `c'est la plus proche de votre demande, notamment sur ${enFrancais(forts)}`;
++}
++
++const minusculeInitiale = (s: string) =>
++  /^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
++
++// La présentation : les faits par le code, l'explication par le modèle
++export function presenter(
++  reco: Recommandation,
++  pourquoi: string,
++  intention: 'demande' | 'ajustement',
++) {
++  const [a, ...autres] = reco.formules;
++  const debut = intention === 'ajustement' ? "C'est noté. " : '';
++  let texte = `${debut}Je vous propose ${nomCourt(a.nom)}, à ${Math.round(a.correspondance_pct)} % de correspondance : ${minusculeInitiale(pourquoi)}.`;
++  const [b, c] = autres;
++  const nb = b ? nuance(a, b) : '';
++  const pistes = [
++    ...(b ? [`${nomCourt(b.nom)} (${nb})`] : []),
++    ...(c ? [`${nomCourt(c.nom)} (${nuance(a, c, nb)})`] : []),
++  ];
++  if (pistes.length === 2) {
++    texte += ` ${pistes[0]} et ${pistes[1]} sont deux autres pistes.`;
++  } else if (pistes.length === 1) {
++    texte += ` ${pistes[0]} est une autre piste.`;
++  }
++  return `${texte} Ajustez les curseurs ou posez-moi une question pour affiner la sélection.`;
++}
++
++// Réponses écrites par le code : quand le modèle est indisponible, que sa
++// réponse est écartée par le garde-fou, ou pour un message sans demande
++export function reponseSecours(
++  intention: Intention,
++  reco: Recommandation | null,
++  avecSelection = false,
++  message = '',
++): string {
++  if (intention === 'autre') {
++    return avecSelection
++      ? 'Avec plaisir ! Vous pouvez ajuster les curseurs ou me poser une question sur les formules proposées.'
++      : 'Bonjour ! Décrivez-moi votre boutique et l’ambiance olfactive que vous souhaitez : je vous proposerai les formules Givaudan les plus proches.';
++  }
++  if (!reco?.formules.length) {
++    return 'Je suis le conseiller en parfum d’ambiance de Givaudan. Décrivez-moi votre boutique et l’odeur que vous souhaitez : je vous proposerai les formules les plus proches.';
++  }
++  if (intention === 'question') {
++    return reponseQuestionCode(plain(message), reco);
++  }
++  return presenter(reco, pourquoiCode(reco), intention);
++}
++
++// Questions fréquentes, répondues par le code à partir de la sélection quand la
++// réponse du modèle est écartée
++function reponseQuestionCode(m: string, reco: Recommandation) {
++  const [a] = reco.formules;
++  const rang = /deuxieme|seconde|2e\b/.test(m)
++    ? 1
++    : /troisieme|3e\b/.test(m)
++      ? 2
++      : /premiere|1re\b|premier\b/.test(m)
++        ? 0
++        : -1;
++  if (/ingredient/.test(m) && /moins cher|plus cher|prix|cout/.test(m)) {
++    const prix = reco.ingredients
++      .filter((i) => i.prix_indicatif_eur_kg !== null)
++      .sort((x, y) => x.prix_indicatif_eur_kg! - y.prix_indicatif_eur_kg!);
++    if (!prix.length) {
++      return 'Je n’ai pas cette information : aucun des ingrédients proposés n’a de prix connu.';
++    }
++    const i = /plus cher/.test(m) ? prix[prix.length - 1] : prix[0];
++    return `Parmi les ingrédients proposés, le ${/plus cher/.test(m) ? 'plus' : 'moins'} cher est ${i.nom}, à ${i.prix_indicatif_eur_kg} €/kg (prix indicatif de revendeur, pas un tarif Givaudan).`;
++  }
++  if (/prix|cout|tarif|cher|combien/.test(m)) {
++    return 'Je n’ai pas cette information : le prix des formules n’est pas disponible. Seuls certains ingrédients ont un prix indicatif de revendeur, affiché sous les formules.';
++  }
++  if (/ingredient/.test(m) && rang >= 0 && reco.formules[rang]) {
++    const f = reco.formules[rang];
++    return `Les ingrédients Givaudan principaux de ${nomCourt(f.nom)} sont ${enFrancais(f.ingredients_givaudan_principaux.split(' · '))}.`;
++  }
++  if (/pourquoi/.test(m)) {
++    return `${nomCourt(a.nom)} vous est proposée parce que c’est la formule la plus proche de votre demande, à ${Math.round(a.correspondance_pct)} % de correspondance, notamment sur ${enFrancais(pointsForts(reco.scores_utilises).map((x) => AVEC_ARTICLE[x]))}.`;
++  }
++  return 'Je n’ai pas cette information sous une forme fiable. Retournez les cartes des formules pour voir leurs familles, leurs ingrédients et leur profil, ou décrivez l’odeur souhaitée pour affiner la sélection.';
++}
++
++export async function rediger({
++  message,
++  intention,
++  demande,
++  reco,
++  nomsFormules,
++}: {
++  message: string;
++  intention: Exclude<Intention, 'autre'>;
++  demande: string | null;
++  reco: Recommandation | null;
++  // Noms courts des 13 formules : celles qui ne sont pas proposées sont interdites
++  nomsFormules: string[];
++}): Promise<{
++  reponse: string;
++  methode: MethodeReponse;
++  probleme?: string;
++  retirees: string[];
++}> {
++  const fiche = reco ? ficheTexte(reco, demande) : null;
++  const proposees = reco?.formules.map((f) => nomCourt(f.nom)) ?? [];
++  const interdites = nomsFormules.filter((n) => !proposees.includes(n));
++  let probleme: string;
++  let retirees: string[] = [];
++  try {
++    if (intention !== 'question' && reco && fiche) {
++      // Présentation : le modèle explique, le code assemble
++      const brut = await complete(messagesPourquoi(fiche), {
++        maxTokens: 60,
++        timeoutMs: 120_000,
++      });
++      const pourquoi = validerPourquoi(brut, nomsFormules, proposees[0]);
++      if (pourquoi) {
++        return {
++          reponse: presenter(reco, pourquoi, intention),
++          methode: 'modèle',
++          retirees,
++        };
++      }
++      probleme = `explication écartée : ${nettoyer(brut)}`;
++    } else {
++      // Question : le modèle répond, le garde-fou retire les phrases fautives
++      const brut = nettoyer(
++        await complete(messagesQuestion(message, fiche), {
++          maxTokens: 120,
++          timeoutMs: 120_000,
++        }),
++      );
++      const filtre = affiner(brut, {
++        fiche: `${fiche ?? ''}\n${GLOSSAIRE}`,
++        interdites,
++        proposees,
++      });
++      retirees = filtre.retirees;
++      let texte = filtre.texte;
++      if (texte.length >= 15) {
++        const seulementRefus = /^je n'ai pas cette information\.?$/.test(
++          plain(texte).replace(/’/g, "'"),
++        );
++        // Phrases de fin écrites par le code, si le modèle ne les a pas mises
++        if (fiche === null && !/boutique/i.test(texte)) {
++          texte +=
++            ' Décrivez-moi votre boutique et l’odeur que vous souhaitez : je vous proposerai les formules Givaudan les plus proches.';
++        } else if (seulementRefus) {
++          texte +=
++            ' Je peux vous renseigner sur les formules proposées, leurs ingrédients et leurs prix indicatifs.';
++        }
++        return { reponse: texte, methode: 'modèle', retirees };
++      }
++      probleme = 'aucune phrase utilisable';
++    }
++    console.warn(`Réponse du modèle écartée (${probleme})`);
++  } catch (err) {
++    probleme = 'modèle indisponible';
++    console.warn('Rédaction impossible, réponse de secours :', err);
++  }
++  return {
++    reponse: reponseSecours(intention, reco, false, message),
++    methode: 'secours',
++    probleme,
++    retirees,
++  };
++}
+diff --git a/api/src/config.ts b/api/src/config.ts
+index adbadf4..8160898 100644
+--- a/api/src/config.ts
++++ b/api/src/config.ts
+@@ -6,13 +6,13 @@ try {
+   // Pas de .env : on garde l'environnement tel quel
+ }
+ 
++// Un seul modèle de langage pour toute l'application (ADR 0009) : il lit les
++// demandes, les comprend et y répond. qwen2.5:3b, choisi par le benchmark de
++// l'équipe Data.
+ export const {
+   DATABASE_URL,
+   AI_BASE_URL,
+-  AI_MODEL,
++  AI_MODEL = 'qwen2.5:3b',
+   AI_API_KEY = '',
+ } = process.env;
+-// Modèle qui lit les descriptions pour la recommandation Givaudan (ADR 0007) :
+-// celui retenu par le benchmark de l'équipe Data, à défaut celui du chat
+-export const RECO_MODEL = process.env.RECO_MODEL || AI_MODEL;
+ export const PORT = Number(process.env.PORT ?? 3000);
+diff --git a/api/src/index.ts b/api/src/index.ts
+index 7c576d2..198f54c 100644
+--- a/api/src/index.ts
++++ b/api/src/index.ts
+@@ -4,8 +4,8 @@ import { PORT } from './config.js';
+ import { customer } from './customer.js';
+ import { db } from './db.js';
+ import { errorHandler } from './http.js';
++import { assistant } from './routes/assistant.js';
+ import { catalog } from './routes/catalog.js';
+-import { chat } from './routes/chat.js';
+ import { me } from './routes/me.js';
+ import { orders } from './routes/orders.js';
+ import { recommandation } from './routes/recommandation.js';
+@@ -41,7 +41,7 @@ app.post('/api/questions', async (req, res) => {
+ });
+ 
+ // Catalogue : public. Le reste est rattaché au visiteur (en-tête X-Customer-Id)
+-app.use('/api', catalog, chat, recommandation);
++app.use('/api', catalog, assistant, recommandation);
+ app.use('/api', customer, me, shop, orders);
+ 
+ // Même appel pour Ollama, Mistral, OpenAI… : seule la configuration change
+diff --git a/api/src/reco.ts b/api/src/reco.ts
+index 02a2964..7ea8ab2 100644
+--- a/api/src/reco.ts
++++ b/api/src/reco.ts
+@@ -1,11 +1,12 @@
+ // Recommandation de fragrances Givaudan (ADR 0007), portage en TypeScript du
+ // modèle de l'équipe Data (ai/reco/) :
+-//   1. lecture de la description : LLM (RECO_MODEL), secours par mots-clés ;
++//   1. lecture de la description : le modèle de langage unique de
++//      l'application (AI_MODEL, ADR 0009), secours par mots-clés ;
+ //   2. distance euclidienne pondérée entre ces 5 notes et chaque formule ou
+ //      ingrédient, avec les poids appris (table reco_modele).
+ // Le LLM ne choisit jamais la fragrance : il ne fait que noter la demande.
+-import { complete, type ChatMessage } from './ai.js';
+-import { RECO_MODEL } from './config.js';
++import { complete, type ChatMessage, type JsonSchema } from './ai.js';
++import { AI_MODEL } from './config.js';
+ import { db } from './db.js';
+ import { HttpError } from './http.js';
+ 
+@@ -163,7 +164,7 @@ Une boutique décrit l'odeur qu'elle veut. Traduis sa description en 5 notes ent
+ - intensite : force de l'odeur (0 = à peine perceptible, 10 = très puissante)
+ Un axe que la boutique ne mentionne pas reçoit une note basse (0 à 3).
+ L'intensité vaut 5 si la boutique ne dit rien sur la force de l'odeur.
+-Réponds uniquement avec le JSON demandé : {"chaleur": n, "fraicheur": n, "floral": n, "boise": n, "intensite": n}`;
++Réponds uniquement avec le JSON demandé.`;
+ 
+ // Exemples du jeu d'entraînement (jamais du jeu de test)
+ const EXEMPLES: [string, Scores][] = [
+@@ -197,11 +198,34 @@ export function valider(brut: string): Scores {
+   return scores;
+ }
+ 
++// Même schéma que ai/reco/extraction.py (SCHEMA) : 5 notes entières de 0 à 10.
++// Le modèle ne peut pas renvoyer autre chose ; valider() reste le garde-fou.
++const SCHEMA_NOTES: JsonSchema = {
++  name: 'notes',
++  schema: {
++    type: 'object',
++    properties: Object.fromEntries(
++      AXES.map((a) => [a, { type: 'integer', minimum: 0, maximum: 10 }]),
++    ),
++    required: [...AXES],
++    additionalProperties: false,
++  },
++};
++
++// Format de la réponse demandée au modèle : schéma imposé (comme le moteur
++// Python) ou JSON libre (première version du portage)
++export type FormatLecture = 'schema' | 'json';
++const FORMAT_LECTURE: FormatLecture = 'schema';
++
+ // Même demande, même réponse : un appel au LLM par texte distinct
+ const cache = new Map<string, Scores>();
+ 
+-async function lireLlm(texte: string, variante: string): Promise<Scores> {
+-  const cle = `${RECO_MODEL}|${variante}|${texte}`;
++export async function lireLlm(
++  texte: string,
++  variante: string,
++  format: FormatLecture = FORMAT_LECTURE,
++): Promise<Scores> {
++  const cle = `${AI_MODEL}|${variante}|${format}|${texte}`;
+   const connu = cache.get(cle);
+   if (connu) return connu;
+   const messages: ChatMessage[] = [{ role: 'system', content: CONSIGNE }];
+@@ -217,8 +241,8 @@ async function lireLlm(texte: string, variante: string): Promise<Scores> {
+     try {
+       const scores = valider(
+         await complete(messages, {
+-          json: true,
+-          model: RECO_MODEL,
++          ...(format === 'schema' ? { schema: SCHEMA_NOTES } : { json: true }),
++          maxTokens: 80,
+           timeoutMs: 60_000,
+         }),
+       );
+@@ -246,7 +270,7 @@ export async function lire(
+ 
+ // --- 2. Distance et classement (reco/moteur.py) -----------------------------
+ 
+-type Modele = { version: string; variante: string; poids: Scores };
++export type Modele = { version: string; variante: string; poids: Scores };
+ 
+ export async function modeleActif(): Promise<Modele> {
+   const { rows } = await db.query(
+@@ -299,6 +323,24 @@ function explication(u: Scores, f: Scores) {
+ // Identifiant de la formule dans la boutique (même règle dans ai/reco/exporter_sql.py)
+ export const produitId = (idFormule: number) => `formule-${idFormule}`;
+ 
++// Nom affiché dans la boutique : « Blueberry muffin /2 (Givaudan) » -> « Blueberry muffin »
++export const nomCourt = (nom: string) =>
++  nom.replace(/\s*\/\d+\s*\(Givaudan\)\s*$/, '').trim();
++
++// Classement des formules du plus proche au plus éloigné : calcul pur, sans
++// base de données (le site et le script d'évaluation partagent ce code)
++export function classerFormules<F extends Scores & { id: number }>(
++  scores: Scores,
++  formules: F[],
++  poids: Scores,
++) {
++  const w = vecteur(poids);
++  const u = vecteur(scores);
++  return formules
++    .map((f) => ({ f, d: distance(u, vecteur(f), w) }))
++    .sort((a, b) => a.d - b.d || a.f.id - b.f.id);
++}
++
+ const COLONNES_AXES = AXES.map((a) => `${a}::float8 AS ${a}`).join(', ');
+ 
+ export async function recommander(
+@@ -325,10 +367,10 @@ export async function recommander(
+   const w = vecteur(modele.poids);
+   const u = vecteur(scores);
+ 
+-  const top = formulesRes.rows
+-    .map((f) => ({ f, d: distance(u, vecteur(f), w) }))
+-    .sort((a, b) => a.d - b.d || a.f.id - b.f.id)
+-    .slice(0, topFormules);
++  const top = classerFormules(scores, formulesRes.rows, modele.poids).slice(
++    0,
++    topFormules,
++  );
+ 
+   const formules = top.map(({ f, d }, i) => ({
+     rang: i + 1,
+@@ -350,7 +392,7 @@ export async function recommander(
+ 
+   // À distance égale : d'abord les ingrédients des formules recommandées, puis
+   // ceux dont on connaît le prix
+-  let ingredients: object[] = [];
++  let ingredients: IngredientReco[] = [];
+   if (topIngredients > 0) {
+     const { rows } = await db.query<{ cle: string }>(
+       'SELECT DISTINCT cle FROM givaudan_formule_ingredients WHERE formule_id = ANY($1)',
+@@ -389,3 +431,13 @@ export async function recommander(
+       'Prix de détail revendeur pour 100 g pur, convertis en EUR : indicatifs, ce ne sont pas les tarifs Givaudan.',
+   };
+ }
++
++export type IngredientReco = {
++  nom: string;
++  famille: string;
++  correspondance_pct: number;
++  utilise_dans_une_formule_recommandee: boolean;
++  prix_indicatif_eur_kg: number | null;
++};
++
++export type Recommandation = Awaited<ReturnType<typeof recommander>>;
+diff --git a/api/src/routes/assistant.ts b/api/src/routes/assistant.ts
+new file mode 100644
+index 0000000..b0199a4
+--- /dev/null
++++ b/api/src/routes/assistant.ts
+@@ -0,0 +1,137 @@
++import { Router } from 'express';
++import {
++  comprendre,
++  rediger,
++  reponseSecours,
++  type Intention,
++} from '../assistant.js';
++import { db } from '../db.js';
++import { asObject, HttpError, optInt, optText, type Json } from '../http.js';
++import {
++  AXES,
++  lire,
++  modeleActif,
++  nomCourt,
++  recommander,
++  type Scores,
++} from '../reco.js';
++
++// Assistant Givaudan (ADR 0009) : un seul modèle de langage, en deux temps
++// pour que les formules s'affichent sans attendre la réponse rédigée :
++//   POST /api/assistant          comprendre, lire, calculer -> formules
++//   POST /api/assistant/reponse  rédiger la réponse à partir de ces formules
++// Le serveur ne garde rien : le front renvoie la demande en cours et les
++// curseurs affichés.
++export const assistant = Router();
++
++const DEMANDE_MAX = 2000;
++
++function message(body: Json) {
++  const m = optText(body, 'message', 1000);
++  if (!m) throw new HttpError(400, 'message : 1 à 1000 caractères attendus');
++  return m;
++}
++
++// Curseurs affichés (5 entiers de 0 à 10), ou null s'il n'y a pas de sélection
++function scoresAffiches(body: Json): Scores | null {
++  if (body.scores === undefined || body.scores === null) return null;
++  const s = asObject(body.scores);
++  const scores = {} as Scores;
++  for (const a of AXES) {
++    const v = optInt(s, a, 0, 10);
++    if (v === null) {
++      throw new HttpError(400, `scores.${a} : entier entre 0 et 10 attendu`);
++    }
++    scores[a] = v;
++  }
++  return scores;
++}
++
++// Noms courts des 13 formules, pour le garde-fou de la réponse
++let noms: Promise<string[]> | null = null;
++function nomsFormules() {
++  noms ??= db
++    .query<{ nom: string }>('SELECT nom FROM givaudan_formules ORDER BY id')
++    .then((r) => r.rows.map((x) => nomCourt(x.nom)))
++    .catch((err) => {
++      noms = null;
++      throw err;
++    });
++  return noms;
++}
++
++assistant.post('/assistant', async (req, res) => {
++  const body = asObject(req.body);
++  const texte = message(body);
++  const scores = scoresAffiches(body);
++  const precedente = optText(body, 'demande', DEMANDE_MAX + 1000);
++  const avecSelection = scores !== null;
++  const { intention, methode } = await comprendre(texte, avecSelection);
++  const base = { intention, comprehension: methode };
++
++  if (intention === 'autre') {
++    res.json({
++      ...base,
++      demande: precedente,
++      recommandation: null,
++      reponse: reponseSecours('autre', null, avecSelection),
++    });
++    return;
++  }
++  if (intention === 'question') {
++    // La sélection affichée ne change pas ; la réponse vient ensuite
++    res.json({
++      ...base,
++      demande: precedente,
++      recommandation: null,
++      reponse: null,
++    });
++    return;
++  }
++
++  // Nouvelle demande ou ajustement : la demande complète est relue par le
++  // prompt évalué (reco.ts), puis le calcul choisit les formules
++  const demande =
++    intention === 'ajustement' && precedente
++      ? `${precedente.slice(0, DEMANDE_MAX - texte.length - 2)}. ${texte}`
++      : texte;
++  const modele = await modeleActif();
++  const lecture = await lire(demande, modele.variante);
++  const reco = await recommander(lecture.scores, modele);
++  res.json({
++    ...base,
++    demande,
++    recommandation: { ...reco, methode_lecture: lecture.methode },
++    reponse: null,
++  });
++});
++
++const REDIGEABLES: Exclude<Intention, 'autre'>[] = [
++  'demande',
++  'ajustement',
++  'question',
++];
++
++assistant.post('/assistant/reponse', async (req, res) => {
++  const body = asObject(req.body);
++  const texte = message(body);
++  const intention = body.intention as Exclude<Intention, 'autre'>;
++  if (!REDIGEABLES.includes(intention)) {
++    throw new HttpError(400, 'intention : demande, ajustement ou question');
++  }
++  const scores = scoresAffiches(body);
++  if (intention !== 'question' && !scores) {
++    throw new HttpError(400, 'scores : attendus pour rédiger une proposition');
++  }
++  // Même calcul que la sélection affichée : la réponse parle des mêmes formules
++  const reco = scores ? await recommander(scores, await modeleActif()) : null;
++  const { reponse, methode } = await rediger({
++    message: texte,
++    intention,
++    demande: optText(body, 'demande', DEMANDE_MAX + 1000),
++    reco,
++    nomsFormules: await nomsFormules(),
++  });
++  // Le détail du garde-fou (phrases retirées) reste dans les journaux du serveur
++  res.json({ reponse, methode });
++});
+diff --git a/api/src/routes/chat.ts b/api/src/routes/chat.ts
+deleted file mode 100644
+index 4b8233c..0000000
+--- a/api/src/routes/chat.ts
++++ /dev/null
+@@ -1,178 +0,0 @@
+-import { Router } from 'express';
+-import { complete, type ChatMessage } from '../ai.js';
+-import { db } from '../db.js';
+-import { asObject, HttpError, type Json } from '../http.js';
+-
+-export const chat = Router();
+-
+-const plain = (s: string) =>
+-  s
+-    .normalize('NFD')
+-    .replace(/[\u0300-\u036f]/g, '')
+-    .toLowerCase()
+-    .trim();
+-
+-// Un petit modèle se trompe sur le sens d'une échelle numérique, mais choisit
+-// bien des mots dans une liste : il renvoie des adjectifs d'ambiance, que le
+-// front convertit en curseurs grâce au vocabulaire de la base (lexicon_entries).
+-// Les adjectifs sont au féminin, accordés à « une ambiance », comme le modèle
+-// les écrit naturellement.
+-function systemPrompt(adjectives: string[], types: string[]) {
+-  return `Tu es l'assistant de Givaudan, spécialiste du parfum d'ambiance. Un commerçant décrit sa boutique et l'ambiance olfactive qu'il souhaite. Tu réponds uniquement par un objet JSON, sans autre texte :
+-{"type": <type>, "ambiance": [<adjectifs>], "reponse": "<texte>"}
+-
+-- Le message de l'utilisateur contient la demande et une « analyse automatique » (type et ambiance déjà repérés). Appuie-toi dessus : garde-la si elle est cohérente avec la demande, complète-la seulement si elle est vide ou incomplète.
+-- "type" : le type de boutique, choisi parmi : ${types.join(', ')}. Mets null si aucun ne convient.
+-- "ambiance" : de 0 à 4 adjectifs qui décrivent l'ambiance voulue, choisis uniquement parmi : ${adjectives.join(', ')}.
+-- "reponse" : une seule phrase courte, en français, qui reformule la demande en reprenant uniquement les adjectifs choisis. N'invente aucune odeur, aucun ingrédient, aucun produit, ne fais aucune recommandation.
+-- Si la demande ne parle ni d'une boutique ni d'une ambiance, mets null et [], et demande poliment dans "reponse" de décrire la boutique et l'ambiance souhaitée.`;
+-}
+-
+-// Exemples sous forme d'échanges : un petit modèle les imite mieux qu'un texte
+-// d'instructions. Un « Bonjour » et un complément de demande évitent qu'il
+-// invente une ambiance quand il n'y en a pas.
+-const EXAMPLES: [string, Hint, object][] = [
+-  [
+-    'Je tiens une librairie et je veux quelque chose de chaleureux et de calme.',
+-    { type: 'librairie', ambiance: ['chaleureuse', 'apaisante'] },
+-    {
+-      type: 'librairie',
+-      ambiance: ['chaleureuse', 'apaisante'],
+-      reponse:
+-        'Pour votre librairie, je retiens une ambiance chaleureuse et apaisante.',
+-    },
+-  ],
+-  [
+-    'Bonjour',
+-    { type: null, ambiance: [] },
+-    {
+-      type: null,
+-      ambiance: [],
+-      reponse:
+-        "Bonjour ! Décrivez-moi votre boutique et l'ambiance que vous souhaitez.",
+-    },
+-  ],
+-  [
+-    'Ma salle de sport doit donner la pêche, avec un côté propre et vif.',
+-    { type: 'salle de sport', ambiance: ['pétillante'] },
+-    {
+-      type: 'salle de sport',
+-      ambiance: ['pétillante', 'fraîche'],
+-      reponse:
+-        'Pour votre salle de sport, je retiens une ambiance pétillante et fraîche.',
+-    },
+-  ],
+-  [
+-    'plus de bois',
+-    { type: null, ambiance: ['boisée'] },
+-    {
+-      type: null,
+-      ambiance: ['boisée'],
+-      reponse: "C'est noté, j'ajoute une touche boisée.",
+-    },
+-  ],
+-  [
+-    'Mon concept store doit sentir bon, comme à la maison.',
+-    { type: 'concept store', ambiance: [] },
+-    {
+-      type: 'concept store',
+-      ambiance: ['chaleureuse', 'douce'],
+-      reponse:
+-        'Pour votre concept store, je retiens une ambiance chaleureuse et douce.',
+-    },
+-  ],
+-];
+-
+-type Hint = { type: string | null; ambiance: string[] };
+-
+-const hintLine = (hint: Hint) =>
+-  `Analyse automatique : type = ${hint.type ?? 'inconnu'} ; ambiance = ${hint.ambiance.join(', ') || 'aucune'}.`;
+-const userTurn = (message: string, hint: Hint) =>
+-  `Demande : ${message}\n${hintLine(hint)}`;
+-
+-// Extrait l'objet JSON de la réponse, même entouré de texte
+-function parseJson(raw: string): Json | null {
+-  for (const candidate of [raw, /\{[\s\S]*\}/.exec(raw)?.[0]]) {
+-    if (!candidate) continue;
+-    try {
+-      const value = JSON.parse(candidate);
+-      if (value && typeof value === 'object' && !Array.isArray(value)) {
+-        return value;
+-      }
+-    } catch {
+-      // On essaie le candidat suivant
+-    }
+-  }
+-  return null;
+-}
+-
+-// Répond à une demande en langage naturel : type de boutique et réponse.
+-// Le front envoie en indice son analyse par mots-clés, qui règle les curseurs
+-// et sert de secours quand l'assistant est indisponible.
+-chat.post('/chat', async (req, res) => {
+-  const body = asObject(req.body);
+-  const message = typeof body.message === 'string' ? body.message.trim() : '';
+-  if (!message || message.length > 1000) {
+-    throw new HttpError(400, 'message : 1 à 1000 caractères attendus');
+-  }
+-
+-  const [vocabulary, typesResult] = await Promise.all([
+-    db.query<{ tag: string; adjective: string }>(
+-      'SELECT tag, adjective FROM lexicon_entries ORDER BY position',
+-    ),
+-    db.query<{ label: string }>(
+-      'SELECT label FROM shop_types WHERE NOT is_default ORDER BY position',
+-    ),
+-  ]);
+-  const knownWords = vocabulary.rows;
+-  const types = typesResult.rows.map((r) => r.label);
+-
+-  // Indice envoyé par le front : seuls les mots connus sont repris dans le
+-  // prompt, jamais du texte libre
+-  const given = body.hint === undefined ? {} : asObject(body.hint);
+-  const hint: Hint = {
+-    type:
+-      typeof given.type === 'string'
+-        ? (types.find((t) => plain(t) === plain(given.type as string)) ?? null)
+-        : null,
+-    ambiance: (Array.isArray(given.ambiance) ? given.ambiance : [])
+-      .map((a) => knownWords.find((w) => w.tag === a)?.adjective)
+-      .filter((a): a is string => a !== undefined),
+-  };
+-
+-  const raw = await complete(
+-    [
+-      {
+-        role: 'system',
+-        content: systemPrompt(
+-          knownWords.map((w) => w.adjective),
+-          types,
+-        ),
+-      },
+-      ...EXAMPLES.flatMap(([question, exampleHint, answer]): ChatMessage[] => [
+-        { role: 'user', content: userTurn(question, exampleHint) },
+-        { role: 'assistant', content: JSON.stringify(answer) },
+-      ]),
+-      { role: 'user', content: userTurn(message, hint) },
+-    ],
+-    { json: true, timeoutMs: 30_000 },
+-  );
+-  const parsed = parseJson(raw);
+-  if (!parsed) {
+-    throw new HttpError(502, "Réponse de l'assistant inexploitable");
+-  }
+-
+-  // Le modèle est petit : on ne retient que ce qui figure dans les listes.
+-  // Ses mots d'ambiance ne sont pas renvoyés : sans mot-clé dans la demande,
+-  // ils se sont révélés trop souvent faux (voir EXAMPLES et le front).
+-  const type =
+-    typeof parsed.type === 'string'
+-      ? (types.find((t) => plain(t) === plain(parsed.type as string)) ?? null)
+-      : null;
+-  const reply =
+-    typeof parsed.reponse === 'string'
+-      ? parsed.reponse.trim().slice(0, 500) || null
+-      : null;
+-
+-  res.json({ reply, type });
+-});
+diff --git a/docs/adr/0009-modele-unique.md b/docs/adr/0009-modele-unique.md
+new file mode 100644
+index 0000000..8501c65
+--- /dev/null
++++ b/docs/adr/0009-modele-unique.md
+@@ -0,0 +1,79 @@
++# 0009. Utiliser un seul modèle de langage, qui comprend, lit et répond
++
++- Statut : proposée
++- Date : 2026-11-30
++- Décideurs : équipe projet
++
++## Contexte
++
++Jusqu'ici, chaque message du commerçant appelait deux modèles différents :
++`llama3.2:1b` pour le chat (ADR 0002 et 0004), qui reformulait la demande sans
++pouvoir parler des parfums, et `qwen2.5:3b` (`RECO_MODEL`, ADR 0007) pour lire la
++demande en 5 notes. `llama3.2:1b` n'a jamais été mesuré par le benchmark de
++l'équipe Data (GR12_HEXA), qui a retenu `qwen2.5:3b` parce qu'il n'invente pas.
++Deux modèles chargés, c'est aussi plus de mémoire et des bascules entre modèles
++sur un PC sans GPU. Le commerçant attend un vrai assistant : qui comprend son
++message, répond à ses questions et explique les formules proposées.
++
++## Options
++
++1. Garder deux modèles : rien à changer, mais un modèle non mesuré, un chat qui
++   ne sait rien des parfums et deux modèles à faire tourner.
++2. Un seul modèle qui choisit aussi les formules : le plus simple à décrire, mais
++   le modèle pourrait inventer une formule ; plus de curseurs instantanés, plus
++   d'explication vérifiable, plus de score mesuré.
++3. Un seul modèle pour le langage, le calcul (ADR 0007) pour le choix : le
++   modèle comprend le message, lit la demande et rédige la réponse à partir de la
++   sélection calculée par le code.
++
++## Décision
++
++Nous choisissons l'option 3, comme le recommandait le benchmark de l'équipe
++Data. `AI_MODEL` (défaut et valeur de `api/.env.example` : `qwen2.5:3b`) est le
++seul modèle de l'application et du service `ai/` (`MODEL`) ; `RECO_MODEL`
++disparaît. Le modèle intervient à trois moments (`api/src/assistant.ts`) :
++
++1. comprendre le message : demande, ajustement, question ou autre (schéma JSON
++   imposé, 10 exemples) ;
++2. lire la demande en 5 notes : consigne et exemples de l'équipe Data,
++   identiques à `ai/reco/extraction.py`, schéma JSON imposé ;
++3. rédiger la réponse à partir d'une fiche écrite par le code (formules,
++   notes, comparaisons, ingrédients, prix indicatifs, informations non
++   disponibles) et d'un glossaire écrit par l'équipe (familles olfactives,
++   curseurs, vocabulaire), avec des exemples tirés du jeu d'entraînement.
++
++Le calcul choisit toujours les formules. Pour présenter une sélection, le code
++écrit les faits (noms, ordre, pourcentages, nuances entre formules) et le modèle
++écrit l'explication : les essais ont montré qu'un modèle de 3 milliards de
++paramètres explique bien mais recopie mal les chiffres et l'ordre. Pour une
++question, le modèle répond seul et un garde-fou retire, phrase par phrase, ce
++qui tutoie, conseille sans qu'on le demande, cite un chiffre absent de la fiche,
++une formule non proposée ou un prix de formule (seuls des ingrédients ont un
++prix). Chaque étape a un secours sans modèle (règles, mots-clés, réponse écrite
++par le code) : l'assistant répond même si Ollama est arrêté.
++
++Routes : `POST /api/assistant` (comprendre, lire, calculer : les formules
++s'affichent tout de suite) puis `POST /api/assistant/reponse` (rédiger). Elles
++remplacent `POST /api/chat`. `POST /api/recommandation` et
++`/api/recommandation/curseurs` ne changent pas.
++
++## Conséquences
++
++- Positives : un seul modèle, celui qui a été mesuré ; un assistant qui répond
++  aux questions sur la sélection et refuse ce qu'il ne sait pas ; la même
++  consigne de lecture que le moteur Python (l'écart signalé par l'ADR 0007
++  disparaît) ; mesure reproductible avec le vrai modèle :
++  `npm run evaluer -w api`, résultats dans `ai/reports/evaluation_assistant.md`.
++  Mesures du 2026-11-30 : sur les 14 cas de test, lecture identique au rapport
++  de l'équipe Data (top 3 64 %, top 1 43 %) ; 14 présentations sur 14 exactes
++  (faits écrits par le code), dont 11 expliquées par le modèle ; 6 pièges sur 6
++  refusés ; 8 ajustements sur 9 dans le bon sens ; rédaction en 3 s environ une
++  fois le modèle chargé.
++- Négatives, à accepter : `qwen2.5:3b` est plus lourd que `llama3.2:1b`
++  (environ 2 Go) ; trois appels au modèle par demande ; la réponse rédigée
++  arrive quelques secondes après les formules ; le jeu
++  `ai/data/eval/cas_conversation.csv` a servi à régler la consigne de
++  compréhension, son score n'est donc pas une mesure indépendante.
++- À revoir si : la latence devient gênante (réponse en flux, GPU), ou si un
++  autre modèle fait mieux au benchmark : il suffit de changer `AI_MODEL` et de
++  relancer l'évaluation.
+diff --git a/web/src/actions.ts b/web/src/actions.ts
+index c6fb341..41d5ff5 100644
+--- a/web/src/actions.ts
++++ b/web/src/actions.ts
+@@ -1,17 +1,20 @@
+ import { api, ApiError } from './api';
+ import { catalog } from './catalog';
++import { updateReply } from './components';
++import { applyDerived, derive, exampleText } from './recommend';
+ import {
+-  applyDerived,
+-  consistentReply,
+-  derive,
+-  exampleText,
+-  templateReply,
+-} from './recommend';
+-import { flipCard, loadReco, moveRecoSlider } from './givaudan';
++  flipCard,
++  loadReco,
++  MESSAGE_CURSEURS,
++  moveRecoSlider,
++  reco,
++  setReco,
++  versionSelection,
++} from './givaudan';
+ import { go, render, setErr, toast } from './render';
+ import { SHOP } from './shopForm';
+ import { recoDescription, resetSearch, state } from './state';
+-import type { Derived, RecoAxe, Shop, User } from './types';
++import type { AssistantResult, RecoAxe, Shop, User } from './types';
+ import { $ } from './util';
+ 
+ const input = (id: string) => document.getElementById(id) as HTMLInputElement;
+@@ -42,41 +45,82 @@ function busy(on: boolean) {
+   }
+ }
+ 
+-// Interroge l'assistant (Ollama, via l'API). Renvoie null s'il est indisponible :
+-// l'analyse par mots-clés suffit alors à poursuivre.
+-async function askAssistant(text: string, kw: Derived) {
++// Un échange avec l'assistant (ADR 0009) : un seul modèle de langage, qui
++// comprend le message, lit la demande et rédige la réponse. La sélection
++// s'affiche dès qu'elle est calculée ; la réponse rédigée arrive ensuite.
++// `suite` : le message porte sur la sélection affichée (ajustement, question).
++let echange = 0;
++
++async function envoyer(message: string, suite: boolean) {
++  const t = ++echange;
++  const selection =
++    suite && reco.status === 'ok' && reco.scores
++      ? { demande: recoDescription(), scores: { ...reco.scores } }
++      : null;
+   busy(true);
++  let res: AssistantResult;
+   try {
+-    return await api.chat(text, { type: kw.type, ambiance: kw.tags });
++    res = await api.assistant({ message, ...selection });
+   } catch (e) {
+-    console.warn('Assistant indisponible :', e);
+-    return null;
++    if (t === echange) toast(errorMessage(e));
++    return;
+   } finally {
+-    busy(false);
++    if (t === echange) busy(false);
+   }
+-}
++  if (t !== echange) return;
++  const intention = res.intention;
+ 
+-async function find() {
+-  const field = document.getElementById('desc') as HTMLTextAreaElement | null;
+-  const text = field?.value.trim() || exampleText();
+-  const kw = derive(text);
+-  const ai = await askAssistant(text, kw);
+-  state.desc = text;
+-  state.extra = '';
+-  // Ni type de boutique ni ambiance reconnus (« Bonjour »…) : l'assistant
+-  // relance la conversation au lieu d'afficher une sélection au hasard
+-  if (ai?.reply && !kw.type && !ai.type && !kw.tags.length) {
+-    state.reply = ai.reply;
++  // Salutation, remerciement, hors sujet : réponse immédiate, rien ne change
++  if (intention === 'autre') {
++    if (!suite) state.desc = message;
++    state.extra = '';
++    state.reply = res.reponse;
++    state.replyLoading = false;
+     render();
+     return;
+   }
+-  const d = ai?.type && !kw.type ? derive(text, undefined, ai.type) : kw;
+-  applyDerived(d);
+-  state.reply = ai
+-    ? (consistentReply(ai.reply, d.tags) ?? templateReply(d))
+-    : null;
+-  go('selection');
+-  if (!ai) toast('Assistant indisponible : analyse simplifiée.');
++
++  // Nouvelle demande ou ajustement : la sélection calculée s'affiche
++  if (res.recommandation && res.demande) {
++    state.demande = res.demande;
++    state.desc = res.demande;
++    applyDerived(derive(res.demande));
++    setReco(res.recommandation, res.demande);
++  } else if (!suite) {
++    // Question générale, avant toute sélection
++    state.desc = message;
++  }
++  state.extra = '';
++  state.reply = null;
++  state.replyLoading = true;
++  const version = versionSelection();
++  if (res.recommandation) go('selection');
++  else render();
++
++  const scores = res.recommandation?.scores_utilises ?? selection?.scores;
++  try {
++    const r = await api.assistantReponse({
++      message,
++      intention,
++      ...(state.demande ? { demande: state.demande } : {}),
++      ...(scores ? { scores } : {}),
++    });
++    if (t !== echange) return;
++    // Curseurs déplacés pendant la rédaction : la réponse serait périmée
++    state.reply = versionSelection() === version ? r.reponse : MESSAGE_CURSEURS;
++  } catch (e) {
++    if (t !== echange) return;
++    console.warn('Réponse de l’assistant indisponible :', e);
++    state.reply = null;
++    toast('Réponse de l’assistant indisponible : la sélection reste valable.');
++  }
++  state.replyLoading = false;
++  updateReply();
++}
++
++async function find() {
++  const field = document.getElementById('desc') as HTMLTextAreaElement | null;
++  await envoyer(field?.value.trim() || exampleText(), false);
+ }
+ 
+ type Action = (t: HTMLElement) => void | Promise<void>;
+@@ -84,40 +128,19 @@ type Action = (t: HTMLElement) => void | Promise<void>;
+ const actions: Record<string, Action> = {
+   go: (t) => go(t.dataset.to!),
+   newchat: () => {
++    // Une réponse encore attendue ne doit pas s'afficher dans la nouvelle conversation
++    echange++;
+     resetSearch();
+     go('accueil');
+   },
+   find,
+-  ex: (t) => {
+-    const x = catalog.examples[+t.dataset.i!];
+-    state.desc = x.text;
+-    applyDerived(derive(x.text));
+-    state.extra = '';
+-    state.reply = null;
+-    go('selection');
+-  },
++  ex: (t) => envoyer(catalog.examples[+t.dataset.i!].text, false),
++  // Ajustement de la demande ou question sur la sélection affichée
+   refine: async () => {
+     const x = input('extra').value.trim();
++    if (!x) return;
+     state.extra = x;
+-    if (!x) {
+-      render();
+-      return;
+-    }
+-    const d = derive(x, { axes: state.axes, sliders: state.sliders });
+-    const ai = await askAssistant(x, d);
+-    state.axes = d.axes;
+-    state.sliders = d.sliders;
+-    d.adjs.forEach((a, i) => {
+-      if (!state.derived!.adjs.includes(a)) {
+-        state.derived!.adjs.push(a);
+-        state.derived!.tags.push(d.tags[i]);
+-      }
+-    });
+-    state.reply = ai
+-      ? (consistentReply(ai.reply, d.tags) ??
+-        (d.tags.length ? 'C’est noté, j’ajuste l’ambiance.' : null))
+-      : null;
+-    render();
++    await envoyer(x, true);
+   },
+   add: (t) => {
+     const id = t.dataset.id!;
+diff --git a/web/src/api.ts b/web/src/api.ts
+index d793d66..defaa88 100644
+--- a/web/src/api.ts
++++ b/web/src/api.ts
+@@ -1,6 +1,8 @@
+ import type {
++  AssistantReponse,
++  AssistantResult,
+   CatalogDTO,
+-  ChatAnalysis,
++  Intention,
+   Order,
+   OrderItem,
+   RecoResult,
+@@ -64,9 +66,19 @@ export const api = {
+   saveMe: (user: Partial<User>) => request<User>('/api/me', 'PUT', user),
+   shop: () => request<Shop>('/api/shop'),
+   saveShop: (shop: Shop) => request<Shop>('/api/shop', 'PUT', shop),
+-  // `hint` : ce que l'analyse par mots-clés a déjà repéré, pour ancrer la réponse
+-  chat: (message: string, hint: { type: string | null; ambiance: string[] }) =>
+-    request<ChatAnalysis>('/api/chat', 'POST', { message, hint }),
++  // Assistant (ADR 0009), en deux temps : comprendre et calculer la sélection,
++  // puis rédiger la réponse. `demande` et `scores` : la sélection affichée.
++  assistant: (body: {
++    message: string;
++    demande?: string;
++    scores?: RecoScores;
++  }) => request<AssistantResult>('/api/assistant', 'POST', body),
++  assistantReponse: (body: {
++    message: string;
++    intention: Exclude<Intention, 'autre'>;
++    demande?: string;
++    scores?: RecoScores;
++  }) => request<AssistantReponse>('/api/assistant/reponse', 'POST', body),
+   // Recommandation Givaudan : lecture de la description par le modèle de langage
+   recommandation: (description: string) =>
+     request<RecoResult>('/api/recommandation', 'POST', { description }),
+diff --git a/web/src/components.ts b/web/src/components.ts
+index 45c79bd..0754743 100644
+--- a/web/src/components.ts
++++ b/web/src/components.ts
+@@ -30,9 +30,22 @@ export function examplesHTML() {
+     .join('')}</div></div>`;
+ }
+ 
+-// Dernière réponse de l'assistant, annoncée aux lecteurs d'écran
+-export function replyHTML() {
++function replyInner() {
++  if (state.replyLoading) {
++    return `<p class="reply pending"><span class="sr">Assistant : </span>L’assistant rédige sa réponse…</p>`;
++  }
+   return state.reply
+-    ? `<p class="reply" role="status"><span class="sr">Assistant : </span>${esc(state.reply)}</p>`
++    ? `<p class="reply"><span class="sr">Assistant : </span>${esc(state.reply)}</p>`
+     : '';
+ }
++
++// Dernière réponse de l'assistant, annoncée aux lecteurs d'écran. Le conteneur
++// est toujours présent : la réponse rédigée y arrive sans redessiner la page.
++export function replyHTML() {
++  return `<div id="assistant-reply" role="status" aria-live="polite">${replyInner()}</div>`;
++}
++
++export function updateReply() {
++  const el = document.getElementById('assistant-reply');
++  if (el) el.innerHTML = replyInner();
++}
+diff --git a/web/src/givaudan.ts b/web/src/givaudan.ts
+index 5ff800b..74cb31e 100644
+--- a/web/src/givaudan.ts
++++ b/web/src/givaudan.ts
+@@ -1,5 +1,6 @@
+ import { api, ApiError } from './api';
+ import { catalog } from './catalog';
++import { updateReply } from './components';
+ import { state } from './state';
+ import {
+   RECO_AXES,
+@@ -71,6 +72,31 @@ function applyFlip(card: HTMLElement, on: boolean) {
+ // Seule la dernière requête lancée a le droit de mettre à jour l'affichage
+ let ticket = 0;
+ 
++// Change à chaque nouvelle sélection affichée (assistant ou curseurs) : une
++// réponse rédigée pour une ancienne sélection n'est pas affichée (ADR 0009)
++let version = 0;
++export const versionSelection = () => version;
++
++export const MESSAGE_CURSEURS =
++  'Sélection recalculée avec vos curseurs. Posez-moi une question si vous voulez que je la commente.';
++
++// Sélection déjà calculée par l'assistant (POST /api/assistant) : affichée
++// telle quelle, sans relire la demande
++export function setReco(data: RecoResult, description: string) {
++  ticket++;
++  version++;
++  flipped.clear();
++  Object.assign(reco, {
++    status: 'ok',
++    description,
++    data,
++    scores: { ...data.scores_utilises },
++    methode: data.methode_lecture ?? null,
++    error: null,
++  });
++  refresh();
++}
++
+ export function resetReco() {
+   ticket++;
+   Object.assign(reco, {
+@@ -98,6 +124,7 @@ export async function loadReco(description: string) {
+   try {
+     const data = await api.recommandation(description);
+     if (t !== ticket) return;
++    version++;
+     Object.assign(reco, {
+       status: 'ok',
+       data,
+@@ -135,11 +162,18 @@ export function moveRecoSlider(axe: RecoAxe, value: number) {
+     try {
+       const data = await api.recommandationCurseurs(scores);
+       if (t !== ticket) return;
++      version++;
+       reco.data = data;
+       reco.status = 'ok';
+       reco.methode = null;
+       const results = document.getElementById('reco-results');
+       if (results) results.innerHTML = resultsHTML(data);
++      // La réponse de l'assistant parlait de l'ancienne sélection
++      if (state.reply || state.replyLoading) {
++        state.reply = MESSAGE_CURSEURS;
++        state.replyLoading = false;
++        updateReply();
++      }
+     } catch (e) {
+       console.warn('Recommandation indisponible :', e);
+     }
+diff --git a/web/src/recommend.ts b/web/src/recommend.ts
+index 0a3a9b2..03d0b76 100644
+--- a/web/src/recommend.ts
++++ b/web/src/recommend.ts
+@@ -1,6 +1,5 @@
+ import { catalog } from './catalog';
+ import { state } from './state';
+-import { joinFr } from './util';
+ import type { Derived } from './types';
+ 
+ /* Analyse de la demande : types de boutique et vocabulaire reconnus */
+@@ -75,22 +74,3 @@ export function ensureDerived(): Derived {
+   }
+   return state.derived!;
+ }
+-
+-// La phrase du modèle n'est gardée que si elle ne cite aucune ambiance absente
+-// des curseurs (un petit modèle ajoute volontiers des mots que la demande ne
+-// contenait pas). Sinon, null : l'appelant la remplace.
+-export function consistentReply(reply: string | null, tags: string[]) {
+-  if (!reply) return null;
+-  const foreign = catalog.lexicon.some(
+-    (l) => l.re.test(reply) && !tags.includes(l.tag),
+-  );
+-  return foreign ? null : reply;
+-}
+-
+-// Phrase de secours, construite à partir de ce qui est réellement appliqué
+-export function templateReply(d: Derived) {
+-  const type = d.type ?? 'boutique';
+-  return d.adjs.length
+-    ? `Pour votre ${type}, je retiens une ambiance ${joinFr(d.adjs)}.`
+-    : `Voici une sélection pour votre ${type}. Précisez l’ambiance souhaitée pour l’affiner.`;
+-}
+diff --git a/web/src/state.ts b/web/src/state.ts
+index 2e6f6d6..46deea4 100644
+--- a/web/src/state.ts
++++ b/web/src/state.ts
+@@ -5,8 +5,11 @@ import type { Derived, Order, Shop, User } from './types';
+ export const state = {
+   desc: '',
+   extra: '',
+-  // Dernière réponse de l'assistant
++  // Demande complète relue par le modèle (demande puis ajustements, ADR 0009)
++  demande: '',
++  // Dernière réponse de l'assistant, et réponse en cours de rédaction
+   reply: null as string | null,
++  replyLoading: false,
+   axes: [] as number[],
+   sliders: [] as number[],
+   derived: null as Derived | null,
+@@ -24,7 +27,9 @@ export const state = {
+ export function resetSearch() {
+   state.desc = '';
+   state.extra = '';
++  state.demande = '';
+   state.reply = null;
++  state.replyLoading = false;
+   state.derived = null;
+   state.axes = catalog.defaultProfile.axes.slice();
+   state.sliders = catalog.defaultProfile.vals.slice();
+@@ -32,6 +37,5 @@ export function resetSearch() {
+   resetReco();
+ }
+ 
+-// Texte envoyé au modèle Givaudan : la demande et son complément éventuel
+-export const recoDescription = () =>
+-  [state.desc, state.extra].filter(Boolean).join('. ');
++// Texte lu par le modèle Givaudan : la demande en cours (ajustements compris)
++export const recoDescription = () => state.demande || state.desc;
+diff --git a/web/src/styles.css b/web/src/styles.css
+index 9b2065b..0d98b7b 100644
+--- a/web/src/styles.css
++++ b/web/src/styles.css
+@@ -1117,6 +1117,11 @@ input[type='range']::-moz-range-thumb {
+   margin: 8px 0;
+ }
+ 
++/* Réponse en cours de rédaction par le modèle */
++.reply.pending {
++  font-style: italic;
++}
++
+ /* Zone de saisie de l'assistant : un seul cadre pour le texte et le bouton,
+    le même sur l'accueil (plusieurs lignes) et sur la sélection (une ligne) */
+ .prompt {
+diff --git a/web/src/types.ts b/web/src/types.ts
+index 627a719..60e945c 100644
+--- a/web/src/types.ts
++++ b/web/src/types.ts
+@@ -70,8 +70,25 @@ export type User = {
+   tel: string | null;
+ };
+ 
+-// Réponse de POST /api/chat : le type de boutique repéré et une courte réponse
+-export type ChatAnalysis = { reply: string | null; type: string | null };
++// Assistant Givaudan (ADR 0009) : ce que le modèle a compris du message
++export type Intention = 'demande' | 'ajustement' | 'question' | 'autre';
++
++// Réponse de POST /api/assistant : la sélection calculée (demande ou
++// ajustement), ou une réponse immédiate (message sans demande)
++export type AssistantResult = {
++  intention: Intention;
++  comprehension: 'llm' | 'règles';
++  // Demande complète relue par le modèle, à renvoyer au message suivant
++  demande: string | null;
++  recommandation: RecoResult | null;
++  reponse: string | null;
++};
++
++// Réponse de POST /api/assistant/reponse : la réponse rédigée
++export type AssistantReponse = {
++  reponse: string;
++  methode: 'modèle' | 'secours';
++};
+ 
+ // Réponses du formulaire « Paramétrer votre boutique » : seules les clés
+ // renseignées sont présentes
+diff --git a/web/src/views/selection.ts b/web/src/views/selection.ts
+index 95a89a6..f43ac75 100644
+--- a/web/src/views/selection.ts
++++ b/web/src/views/selection.ts
+@@ -15,5 +15,5 @@ export function selection() {
+   return `<section class="card req"><div><span class="reqlbl">Votre demande</span><p class="reqtxt">${esc(state.desc)}</p>${replyHTML()}<p class="hint">Recommandation pour votre ${esc(type)}, parmi les formules de démonstration Givaudan.</p></div><button class="btn ghost" data-act="go" data-to="accueil">Modifier</button></section>
+       <div class="chips" style="margin-bottom:32px"><span>Autre exemple :</span>${catalog.examples.map((x, i) => `<button class="chip" data-act="ex" data-i="${i}" aria-pressed="${state.desc === x.text}">${x.title}</button>`).join('')}</div>
+       ${recoHTML()}
+-      <div class="prompt row"><label class="sr" for="extra">Complétez votre demande</label><input id="extra" placeholder="Complétez votre demande, par exemple : je voudrais quelque chose de plus boisé" value="${esc(state.extra)}"><button class="btn" data-act="refine">Trouver mon parfum</button></div>`;
++      <div class="prompt row"><label class="sr" for="extra">Ajustez votre demande ou posez une question à l’assistant</label><input id="extra" placeholder="Ajustez ou posez une question, par exemple : plus boisé, ou quel ingrédient est le moins cher ?" value="${esc(state.extra)}"><button class="btn" data-act="refine">Envoyer</button></div>`;
+ }

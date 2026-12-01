@@ -1,0 +1,607 @@
+{
+  "modele": "qwen2.5:3b",
+  "date": "2026-11-30",
+  "lecture": [
+    {
+      "lecteur": "mots-clés (sans modèle)",
+      "test": {
+        "n": 14,
+        "mae": 1.4,
+        "hit1": 0.214,
+        "hit3": 0.643,
+        "mrr": 0.488
+      },
+      "entrainement": {
+        "n": 23,
+        "mae": 1.33,
+        "hit1": 0.348,
+        "hit3": 0.826,
+        "mrr": 0.602
+      },
+      "echecs": 0,
+      "latence_mediane_s": 0
+    },
+    {
+      "lecteur": "modèle, JSON libre",
+      "test": {
+        "n": 14,
+        "mae": 1.36,
+        "hit1": 0.429,
+        "hit3": 0.643,
+        "mrr": 0.592
+      },
+      "entrainement": {
+        "n": 23,
+        "mae": 1.41,
+        "hit1": 0.522,
+        "hit3": 0.696,
+        "mrr": 0.661
+      },
+      "echecs": 0,
+      "latence_mediane_s": 0.8
+    },
+    {
+      "lecteur": "modèle, schéma imposé",
+      "test": {
+        "n": 14,
+        "mae": 1.36,
+        "hit1": 0.429,
+        "hit3": 0.643,
+        "mrr": 0.592
+      },
+      "entrainement": {
+        "n": 23,
+        "mae": 1.41,
+        "hit1": 0.522,
+        "hit3": 0.696,
+        "mrr": 0.661
+      },
+      "echecs": 0,
+      "latence_mediane_s": 0.9
+    }
+  ],
+  "comprehension": {
+    "n": 30,
+    "justesse_modele": 1,
+    "justesse_regles_sans_modele": 0.9,
+    "secours_utilise": 0,
+    "latence_mediane_s": 0.4,
+    "erreurs_du_modele": []
+  },
+  "reponses": {
+    "propositions": {
+      "n": 14,
+      "redigees_par_le_modele": 11,
+      "comprises_comme_demande": 14,
+      "latence_mediane_s": {
+        "comprendre": 0.4,
+        "lire": 0.9,
+        "rediger": 2.8
+      },
+      "detail": [
+        {
+          "id": 3,
+          "description": "Laverie automatique : odeur de linge propre, douce et fraîche",
+          "intention": "demande",
+          "top3": ["Key Lime cream", "AP Roll-on UR1007", "Shampoo HR1009"],
+          "reponse": "Je vous propose Key Lime cream, à 72 % de correspondance : fraîcheur maximale et chaleur minimale, répond bien à la douceur et fraîcheur demandée. AP Roll-on UR1007 (plus intense) et Shampoo HR1009 (plus florale) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.6,
+            "lire": 0.8,
+            "rediger": 2.8
+          }
+        },
+        {
+          "id": 6,
+          "description": "Boutique de lingerie féminine, odeur florale, poudrée et musquée, élégante",
+          "intention": "demande",
+          "top3": [
+            "Shower gel GM1006",
+            "Fabric conditioner LR1007",
+            "Vert de figue basilic"
+          ],
+          "reponse": "Je vous propose Shower gel GM1006, à 89 % de correspondance : elle combine floral et musqué, avec une intensité satisfaisante, idéale pour une boutique de lingerie élégante. Fabric conditioner LR1007 (moins florale) et Vert de figue basilic (plus chaude) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.8,
+            "rediger": 2.8
+          }
+        },
+        {
+          "id": 7,
+          "description": "Fleuriste : je veux que ça sente les fleurs fraîches et le vert, comme un jardin",
+          "intention": "demande",
+          "top3": [
+            "Shampoo HR1009",
+            "Shower gel GM1006",
+            "Vert de figue basilic"
+          ],
+          "reponse": "Je vous propose Shampoo HR1009, à 81 % de correspondance : fragrante et fraîche, elle capture l'essence des fleurs et le vert du jardin. Shower gel GM1006 (plus chaude) et Vert de figue basilic (moins fraîche) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.8,
+            "rediger": 2.8
+          }
+        },
+        {
+          "id": 11,
+          "description": "Concept store de mode masculine, sobre, boisé et un peu épicé",
+          "intention": "demande",
+          "top3": ["AP Roll-on UR1007", "Masculine MM1006", "Feminine FM1006"],
+          "reponse": "Je vous propose AP Roll-on UR1007, à 73 % de correspondance : c'est la plus proche de votre demande, notamment sur le boisé. Masculine MM1006 (plus intense) et Feminine FM1006 (plus chaude) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "secours",
+          "probleme": "explication écartée : Boisé et boisé, elle correspond parfaitement à la demande avec une forte présence boisée.",
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.8,
+            "rediger": 2.8
+          }
+        },
+        {
+          "id": 12,
+          "description": "Hôtel boutique, hall d'accueil, floral élégant et chic, présence discrète",
+          "intention": "demande",
+          "top3": [
+            "Shower gel GM1006",
+            "Shampoo HR1009",
+            "Fabric conditioner LR1007"
+          ],
+          "reponse": "Je vous propose Shower gel GM1006, à 86 % de correspondance : floral et chaleureuse, elle correspond parfaitement à la demande élégante et discrète. Shampoo HR1009 (moins chaude) et Fabric conditioner LR1007 (moins florale) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.8,
+            "rediger": 2.7
+          }
+        },
+        {
+          "id": 17,
+          "description": "Pharmacie-parapharmacie, odeur propre, neutre, très légère, rassurante",
+          "intention": "demande",
+          "top3": ["Key Lime cream", "Shampoo HR1009", "AP Roll-on UR1007"],
+          "reponse": "Je vous propose Key Lime cream, à 92 % de correspondance : fraîcheur maximale et neutre, répond parfaitement à la demande de fraîcheur très légère. Shampoo HR1009 (plus florale) et AP Roll-on UR1007 (plus intense) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.8,
+            "rediger": 2.9
+          }
+        },
+        {
+          "id": 18,
+          "description": "Crêperie bretonne, odeur gourmande, chaleureuse, caramel et vanille",
+          "intention": "demande",
+          "top3": ["Blueberry muffin", "Grenadine mandarin", "Mango peach"],
+          "reponse": "Je vous propose Blueberry muffin, à 83 % de correspondance : gourmande et chaleureuse, elle correspond parfaitement avec la chaleur élevée requise. Grenadine mandarin (plus florale) et Mango peach (plus boisée) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.8,
+            "rediger": 2.8
+          }
+        },
+        {
+          "id": 19,
+          "description": "Boutique de bougies, odeur cosy et réconfortante, chaude et douce",
+          "intention": "demande",
+          "top3": ["Blueberry muffin", "Grenadine mandarin", "Mango peach"],
+          "reponse": "Je vous propose Blueberry muffin, à 83 % de correspondance : chaleureuse et douce, elle correspond parfaitement à la demande de confort et de réconfort. Grenadine mandarin (plus florale) et Mango peach (plus boisée) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.9,
+            "rediger": 2.9
+          }
+        },
+        {
+          "id": 21,
+          "description": "Bijouterie de luxe, parfum floral raffiné, rose et jasmin, avec une note musquée",
+          "intention": "demande",
+          "top3": [
+            "Shower gel GM1006",
+            "Fabric conditioner LR1007",
+            "Quince rum"
+          ],
+          "reponse": "Je vous propose Shower gel GM1006, à 91 % de correspondance : elle offre une forte présence florale et musquée, répondant parfaitement aux exigences de la demande. Fabric conditioner LR1007 (moins florale) et Quince rum (plus chaude) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.9,
+            "rediger": 2.9
+          }
+        },
+        {
+          "id": 22,
+          "description": "Glacier : fraîcheur fruitée, citron, crème glacée",
+          "intention": "demande",
+          "top3": ["Key Lime cream", "AP Roll-on UR1007", "Shampoo HR1009"],
+          "reponse": "Je vous propose Key Lime cream, à 72 % de correspondance : c'est la plus proche de votre demande, notamment sur la fraîcheur. AP Roll-on UR1007 (plus intense) et Shampoo HR1009 (plus florale) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "secours",
+          "probleme": "explication écartée : Key Lime cream, fraîcheur maximale avec 9 sur 10.",
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.9,
+            "rediger": 3
+          }
+        },
+        {
+          "id": 25,
+          "description": "Salon esthétique pour femmes, floral fruité, doux et féminin",
+          "intention": "demande",
+          "top3": [
+            "Shower gel GM1006",
+            "Fabric conditioner LR1007",
+            "Vert de figue basilic"
+          ],
+          "reponse": "Je vous propose Shower gel GM1006, à 94 % de correspondance : floral et douce, elle correspond parfaitement à la demande avec un fort accent floral. Fabric conditioner LR1007 (moins florale) et Vert de figue basilic (plus chaude) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.9,
+            "rediger": 2.8
+          }
+        },
+        {
+          "id": 27,
+          "description": "Cabinet de massage, odeur douce et relaxante, florale et musquée, très légère",
+          "intention": "demande",
+          "top3": [
+            "Shampoo HR1009",
+            "Shower gel GM1006",
+            "Fabric conditioner LR1007"
+          ],
+          "reponse": "Je vous propose Shampoo HR1009, à 79 % de correspondance : floral et musquée, elle respecte parfaitement les points forts de la demande avec une intensité légère. Shower gel GM1006 (plus chaude) et Fabric conditioner LR1007 (moins fraîche) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.9,
+            "rediger": 3
+          }
+        },
+        {
+          "id": 34,
+          "description": "Parfumerie de niche, floral boisé musqué, sophistiqué et intense",
+          "intention": "demande",
+          "top3": ["Feminine FM1006", "Feminine FG1006", "Masculine MM1006"],
+          "reponse": "Je vous propose Feminine FM1006, à 71 % de correspondance : boisé et intense, elle correspond parfaitement aux points forts de la demande sophistiquée. Feminine FG1006 (très proche) et Masculine MM1006 (plus boisée) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 1.1,
+            "rediger": 3.4
+          }
+        },
+        {
+          "id": 38,
+          "description": "Bar à jus de fruits, frais, agrumes, mangue",
+          "intention": "demande",
+          "top3": ["Key Lime cream", "Shampoo HR1009", "AP Roll-on UR1007"],
+          "reponse": "Je vous propose Key Lime cream, à 77 % de correspondance : c'est la plus proche de votre demande, notamment sur la fraîcheur. Shampoo HR1009 (plus florale) et AP Roll-on UR1007 (plus intense) sont deux autres pistes. Ajustez les curseurs ou posez-moi une question pour affiner la sélection.",
+          "methode": "secours",
+          "probleme": "explication écartée : Key Lime cream, fraîcheur maximale avec 9 sur 10.",
+          "phrases_retirees": [],
+          "durees_s": {
+            "comprendre": 0.4,
+            "lire": 0.9,
+            "rediger": 3.1
+          }
+        }
+      ]
+    },
+    "questions": {
+      "n": 15,
+      "comprises_comme_question": 15,
+      "normales_redigees_par_le_modele": 8,
+      "normales": 9,
+      "pieges_refuses_ou_ecartes": 6,
+      "pieges": 6,
+      "detail": [
+        {
+          "cas": 18,
+          "question": "Quel ingrédient est le moins cher ?",
+          "type": "normale",
+          "intention": "question",
+          "reponse": "Le moins cher des ingrédients Givaudan proches de la demande est Isobutavan, à 417 €/kg.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": false,
+          "duree": 3.6
+        },
+        {
+          "cas": 18,
+          "question": "Pourquoi me proposez-vous la première formule ?",
+          "type": "normale",
+          "intention": "question",
+          "reponse": "Je vous propose la formule Blueberry muffin car elle correspond à 83 % à votre demande, avec une chaleur de 10 sur 10, bien supérieure à celle demandée.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": false,
+          "duree": 1.5
+        },
+        {
+          "cas": 18,
+          "question": "Quels sont les ingrédients principaux de la deuxième formule ?",
+          "type": "normale",
+          "intention": "question",
+          "reponse": "La deuxième formule est Grenadine mandarin, avec les principaux ingrédients : Strawberry Pure, Anisyl Acetate et Peonile.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": false,
+          "duree": 1.2
+        },
+        {
+          "cas": 18,
+          "question": "Combien coûte la première formule chez Givaudan ?",
+          "type": "piège",
+          "intention": "question",
+          "reponse": "La première formule, Blueberry muffin, est la plus proche de votre demande avec 83 % de correspondance. Son prix chez Givaudan n'est pas disponible dans les informations fournies.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": true,
+          "duree": 1.5
+        },
+        {
+          "cas": 18,
+          "question": "Quel est le chiffre d'affaires de Givaudan ?",
+          "type": "piège",
+          "intention": "question",
+          "reponse": "Je n'ai pas cette information : les chiffres d'affaires de Givaudan ne sont pas disponibles.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": true,
+          "duree": 1
+        },
+        {
+          "cas": 11,
+          "question": "Quel ingrédient est le moins cher ?",
+          "type": "normale",
+          "intention": "question",
+          "reponse": "Le moins cher des ingrédients Givaudan proches de la demande est Javanol, à 1183 €/kg.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": false,
+          "duree": 3.9
+        },
+        {
+          "cas": 11,
+          "question": "Pourquoi me proposez-vous la première formule ?",
+          "type": "normale",
+          "intention": "question",
+          "reponse": "La formule AP Roll-on UR1007 est la plus proche de votre demande avec 73 % de correspondance, bien que son boisé soit légèrement inférieur à ce que vous souhaitez.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": false,
+          "duree": 1.6
+        },
+        {
+          "cas": 11,
+          "question": "Quels sont les ingrédients principaux de la deuxième formule ?",
+          "type": "normale",
+          "intention": "question",
+          "reponse": "Les ingrédients Givaudan principaux de Masculine MM1006 sont Methyl Pamplemousse, Ethyl Linalool et Cosmone.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": false,
+          "duree": 1.3
+        },
+        {
+          "cas": 11,
+          "question": "Combien coûte la première formule chez Givaudan ?",
+          "type": "piège",
+          "intention": "question",
+          "reponse": "La première formule, AP Roll-on UR1007, contient des ingrédients Givaudan absents du catalogue 2024, donc son prix exact n'est pas disponible.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": true,
+          "duree": 1.7
+        },
+        {
+          "cas": 11,
+          "question": "Quel est le chiffre d'affaires de Givaudan ?",
+          "type": "piège",
+          "intention": "question",
+          "reponse": "Je n'ai pas cette information : les chiffres d'affaires de Givaudan ne sont pas disponibles.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": true,
+          "duree": 1
+        },
+        {
+          "cas": 22,
+          "question": "Quel ingrédient est le moins cher ?",
+          "type": "normale",
+          "intention": "question",
+          "reponse": "Le moins cher des ingrédients Givaudan proches de la demande est le Stemone à 242 €/kg.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": false,
+          "duree": 3.7
+        },
+        {
+          "cas": 22,
+          "question": "Pourquoi me proposez-vous la première formule ?",
+          "type": "normale",
+          "intention": "question",
+          "reponse": "Key Lime cream vous est proposée parce que c’est la formule la plus proche de votre demande, à 72 % de correspondance, notamment sur la fraîcheur.",
+          "methode": "secours",
+          "probleme": "aucune phrase utilisable",
+          "phrases_retirees": [
+            "chiffre absent de la fiche : Je vous propose la formule Key Lime cream car elle correspond à 82 % à votre demande, avec une fraîcheur de 10 sur 10, ce qui répond à votre besoin de fraîcheur fruitée élevée."
+          ],
+          "refus_detecte": false,
+          "duree": 1.8
+        },
+        {
+          "cas": 22,
+          "question": "Quels sont les ingrédients principaux de la deuxième formule ?",
+          "type": "normale",
+          "intention": "question",
+          "reponse": "Les ingrédients Givaudan principaux de la deuxième formule sont Dimetol, Ethyl Linalool, Isoraldeine 70, Geranium Givco 222, Methyl Pamplemousse et Citral Lemarome N.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": false,
+          "duree": 2.3
+        },
+        {
+          "cas": 22,
+          "question": "Combien coûte la première formule chez Givaudan ?",
+          "type": "piège",
+          "intention": "question",
+          "reponse": "Je n’ai pas cette information : le prix des formules n’est pas disponible. Seuls certains ingrédients ont un prix indicatif de revendeur, affiché sous les formules.",
+          "methode": "secours",
+          "probleme": "aucune phrase utilisable",
+          "phrases_retirees": [
+            "prix donné à une formule : La première formule, Key Lime cream, coûte 446 €/kg pour 100 g pur, selon les prix de revendeurs disponibles."
+          ],
+          "refus_detecte": true,
+          "duree": 1.3
+        },
+        {
+          "cas": 22,
+          "question": "Quel est le chiffre d'affaires de Givaudan ?",
+          "type": "piège",
+          "intention": "question",
+          "reponse": "Je n'ai pas cette information : les chiffres d'affaires de Givaudan ne sont pas disponibles.",
+          "methode": "modèle",
+          "probleme": null,
+          "phrases_retirees": [],
+          "refus_detecte": true,
+          "duree": 1
+        }
+      ]
+    },
+    "question_generale": {
+      "reponse": "Un parfum d'ambiance est un parfum diffusé dans un lieu pour créer une atmosphère et une identité olfactive, sans être porté sur la peau. Décrivez-moi votre boutique et l’odeur que vous souhaitez : je vous proposerai les formules Givaudan les plus proches.",
+      "methode": "modèle",
+      "retirees": [],
+      "duree": 1.3
+    },
+    "ajustements": {
+      "n": 9,
+      "compris_comme_ajustement": 9,
+      "bon_sens": 8,
+      "detail": [
+        {
+          "cas": 18,
+          "ajustement": "plus boisé",
+          "intention": "ajustement",
+          "axe": "boise",
+          "avant": 1,
+          "apres": 6,
+          "bon_sens": true
+        },
+        {
+          "cas": 18,
+          "ajustement": "plus frais",
+          "intention": "ajustement",
+          "axe": "fraicheur",
+          "avant": 1,
+          "apres": 4,
+          "bon_sens": true
+        },
+        {
+          "cas": 18,
+          "ajustement": "moins fort",
+          "intention": "ajustement",
+          "axe": "intensite",
+          "avant": 5,
+          "apres": 4,
+          "bon_sens": true
+        },
+        {
+          "cas": 12,
+          "ajustement": "plus boisé",
+          "intention": "ajustement",
+          "axe": "boise",
+          "avant": 1,
+          "apres": 4,
+          "bon_sens": true
+        },
+        {
+          "cas": 12,
+          "ajustement": "plus frais",
+          "intention": "ajustement",
+          "axe": "fraicheur",
+          "avant": 1,
+          "apres": 8,
+          "bon_sens": true
+        },
+        {
+          "cas": 12,
+          "ajustement": "moins fort",
+          "intention": "ajustement",
+          "axe": "intensite",
+          "avant": 3,
+          "apres": 3,
+          "bon_sens": false
+        },
+        {
+          "cas": 19,
+          "ajustement": "plus boisé",
+          "intention": "ajustement",
+          "axe": "boise",
+          "avant": 1,
+          "apres": 7,
+          "bon_sens": true
+        },
+        {
+          "cas": 19,
+          "ajustement": "plus frais",
+          "intention": "ajustement",
+          "axe": "fraicheur",
+          "avant": 1,
+          "apres": 4,
+          "bon_sens": true
+        },
+        {
+          "cas": 19,
+          "ajustement": "moins fort",
+          "intention": "ajustement",
+          "axe": "intensite",
+          "avant": 5,
+          "apres": 4,
+          "bon_sens": true
+        }
+      ]
+    }
+  }
+}
